@@ -1,0 +1,5 @@
+id_transacao;data_pagamento;estabelecimento;valor_bruto;taxa
+A;01/12/2025;Loja Fictícia Alfa;100,00;2,00
+B;01/12/2025;Loja Fictícia Beta;250,00;
+C;02/12/2025;Loja Fictícia Gama;80,00;
+D;02/12/2025;Loja Fictícia Delta;150,00;

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FinDesk</title>
+    <script>
+      // Evita flash de tema incorreto antes do React carregar (somente preferência local de tema).
+      try {
+        var p = JSON.parse(localStorage.getItem("findesk.prefs.v1") || "{}");
+        var t = p.theme === "dark" || p.theme === "light" ? p.theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (t === "dark") document.documentElement.classList.add("dark");
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

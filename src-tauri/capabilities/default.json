@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões mínimas: somente eventos do motor. Arquivos e diálogos são resolvidos no Rust; o frontend nunca recebe caminhos nem escolhe executáveis.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

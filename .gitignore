@@ -1,0 +1,92 @@
+# ---- Segredos e configuração local ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+secrets/
+credentials*.json
+
+# ---- Dados pessoais e de execução (NUNCA versionar) ----
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/
+imports/
+exports/
+backups/
+logs/
+*.log
+/tmp/
+*.tmp
+~$*
+
+# ---- IA local: modelos, configurações e conversas (NUNCA versionar) ----
+ai_settings.json
+.ollama/
+*.gguf
+*.safetensors
+models/
+
+# Somente dados sintéticos explicitamente permitidos são versionados
+fixtures/*
+!fixtures/synthetic/
+!fixtures/README.md
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+engine/build/
+engine/dist/
+*.spec.bak
+
+# ---- Node / Frontend ----
+node_modules/
+dist/
+dist-ssr/
+coverage/
+playwright-report/
+test-results/
+tests/visual/output/
+*.local
+
+# ---- Rust / Tauri ----
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+
+# ---- Editores e SO ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Capturas e relatórios da auditoria visual local
+qa/
+test-results/
+playwright-report/
+
+# ---- Configuração específica deste PC (não versionar) ----
+docs/IT_REQUEST.md
+scripts/liberar-webview2.ps1
+scripts/liberar-ferramentas-desktop.ps1
+.claude/*
+!.claude/launch.json

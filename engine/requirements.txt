@@ -1,0 +1,8 @@
+# Dependências de EXECUÇÃO do motor (fixadas). Empacotadas pelo PyInstaller.
+# pandas/numpy NÃO são necessários: o núcleo usa csv + openpyxl para nunca
+# converter dinheiro em float binário.
+pydantic==2.14.4
+openpyxl==3.1.5
+xlsxwriter==3.3.7
+reportlab==5.1.3
+pypdf==7.4.2
