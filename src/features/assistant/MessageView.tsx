@@ -1,10 +1,34 @@
-import { AlertTriangle, Bot, Brain, Check, ChevronDown, Copy, FileText, GitCompareArrows, RotateCcw, Sheet, Square, User } from "lucide-react";
+import { AlertTriangle, Bot, Brain, Calculator, Check, ChevronDown, Copy, FileText, GitCompareArrows, RotateCcw, Sheet, Square, User } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Markdown } from "@/components/ui/Markdown";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cx } from "@/utils/cx";
 import { type AIMessage, type AISource, type AIStats, formatSeconds } from "./api";
+
+/**
+ * Resultado determinístico do motor (contagens, somas, divergências). Aparece assim que é
+ * calculado, antes da interpretação da IA, e fica guardado junto da resposta.
+ */
+export function EngineFacts({ text, defaultOpen = false }: { text: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="rounded-lg border border-border bg-surface-2/40">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-muted hover:text-text"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Calculator className="size-3.5 text-primary" aria-hidden />
+        Resultado do motor do FinDesk
+        <span className="font-normal text-subtle">· calculado sem IA</span>
+        <ChevronDown className={cx("ml-auto size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && <div className="max-h-72 overflow-y-auto border-t border-border px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-text tabular-nums">{text}</div>}
+    </div>
+  );
+}
 
 function SourceChips({ sources }: { sources: AISource[] | undefined }) {
   if (!sources?.length) return null;
@@ -77,6 +101,7 @@ export function MessageView({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <SourceChips sources={message.stats.sources} />
+        {message.stats.facts && <EngineFacts text={message.stats.facts} />}
         <Markdown text={message.content} />
         {message.status === "stopped" && (
           <Badge tone="neutral" icon={<Square className="size-3" aria-hidden />}>
@@ -135,6 +160,9 @@ export function StreamingView({
   thinking,
   showThinking,
   queued,
+  facts,
+  firstToken,
+  think,
 }: {
   status: string;
   elapsed: number;
@@ -142,9 +170,21 @@ export function StreamingView({
   thinking: string;
   showThinking: boolean;
   queued: boolean;
+  facts: string | null;
+  firstToken: boolean;
+  think: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const reasoning = !content && status === "Gerando resposta";
+  const generating = status === "Gerando resposta";
+  const label = queued
+    ? "Aguardando a resposta anterior terminar"
+    : !generating || content
+      ? status
+      : !firstToken
+        ? "Carregando o modelo e lendo os dados"
+        : think
+          ? "Analisando — o modelo raciocina antes de responder"
+          : "Escrevendo a resposta";
   return (
     <div className="flex gap-3" aria-live="polite" aria-busy="true">
       <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg" aria-hidden>
@@ -158,11 +198,12 @@ export function StreamingView({
               <span className="relative inline-flex size-2 rounded-full bg-primary" />
             </span>
             <span>
-              {queued ? "Aguardando a resposta anterior terminar" : reasoning ? "Analisando — o modelo raciocina antes de responder" : status}
+              {label}
               <span className="tabular-nums"> · {formatSeconds(Math.round(elapsed))}</span>
             </span>
           </div>
         )}
+        {facts && <EngineFacts text={facts} defaultOpen />}
         {showThinking && thinking && (
           <div className="rounded-lg border border-border">
             <button

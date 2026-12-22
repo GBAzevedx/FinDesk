@@ -19,7 +19,7 @@ from findesk.core.cancel import Progress
 from findesk.core.errors import ConflictError, ValidationError
 from findesk.demo.generator import VOLUMES, generate
 from findesk.ingestion.reader import ReadOptions
-from findesk.protocol import m_automations, m_backup, m_documents, m_finance, m_sheets, m_transactions
+from findesk.protocol import m_automations, m_backup, m_documents, m_finance, m_recon, m_sheets, m_transactions
 from findesk.protocol.base import _P, Empty, Method
 from findesk.reconciliation.models import FeeRule, ReconConfig, SideMapping
 from findesk.reporting.recon_report import export_run
@@ -308,7 +308,7 @@ METHODS: dict[str, Method] = {
 
 
 # Métodos dos módulos (cada um em protocol/m_<modulo>.py). Nome repetido é erro de programação.
-for _mod in (m_sheets, m_documents, m_finance, m_transactions, m_backup, m_automations):
+for _mod in (m_sheets, m_documents, m_finance, m_transactions, m_backup, m_automations, m_recon):
     for _name, _method in _mod.METHODS.items():
         if _name in METHODS:
             raise RuntimeError(f"método duplicado no protocolo: {_name}")

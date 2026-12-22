@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Bell, ChevronRight, Cpu, Loader2, Moon, Search, Sun, X } from "lucide-react";
 import { useMemo } from "react";
-import { ROUTE_BY_ID } from "@/app/routes";
+import { routeById } from "@/app/routes";
 import { Kbd, ProgressBar } from "@/components/ui/States";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useEngineQuery } from "@/hooks/useEngineQuery";
@@ -14,7 +14,7 @@ import { formatRelative } from "@/utils/format";
 function Breadcrumb() {
   const route = useUi((s) => s.route);
   const navigate = useUi((s) => s.navigate);
-  const def = ROUTE_BY_ID[route.page];
+  const def = routeById(route.page);
   const sub = route.params.run ? `Execução nº ${route.params.run}` : route.params.dataset ? `Conjunto nº ${route.params.dataset}` : route.params.view === "new" ? "Nova conciliação" : null;
   return (
     <nav aria-label="Trilha de navegação" className="flex min-w-0 items-center gap-1.5 text-base">

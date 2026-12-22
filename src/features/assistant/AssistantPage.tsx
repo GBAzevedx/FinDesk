@@ -51,6 +51,9 @@ interface Draft {
   thinking: string;
   startedAt: number;
   queued: boolean;
+  /** Resultado do motor, recebido antes da resposta da IA. */
+  facts: string | null;
+  firstToken: boolean;
 }
 
 const SUGGESTIONS: { icon: typeof Bot; title: string; prompt: string; need?: "dataset" | "run" | "document" }[] = [
@@ -87,13 +90,34 @@ function itemsFromSources(sources: AISource[] | undefined, ctx: AIContext): Cont
   return out;
 }
 
-function StatusBar({ st, onReload }: { st: AIStatus; onReload: () => void }) {
+type Activity = "idle" | "preparing" | "generating";
+
+function modelBadge(st: AIStatus, activity: Activity): { tone: "info" | "neutral" | "warning" | "primary"; text: string; tip: string } {
   const loaded = st.loaded.find((m) => m.name === st.settings.model || m.name === `${st.settings.model}:latest`);
+  if (!st.selected_installed) return { tone: "warning", text: "Modelo não instalado", tip: `Instale o ${st.settings.model} no Ollama ou escolha outro perfil em Configurações.` };
+  if (activity === "generating") return { tone: "primary", text: `Respondendo${loaded ? ` · ${loaded.processor}` : ""}`, tip: "O modelo está gerando a resposta." };
+  if (activity === "preparing")
+    return loaded
+      ? { tone: "info", text: "Preparando a resposta", tip: `Modelo na memória (${loaded.processor}).` }
+      : { tone: "info", text: "Carregando o modelo", tip: "O primeiro uso após o tempo de inatividade leva alguns segundos." };
+  return loaded
+    ? { tone: "info", text: `Carregado · ${loaded.processor}`, tip: `Na memória: ${loaded.processor}. É liberado após ${st.settings.keep_alive_minutes} min sem uso.` }
+    : { tone: "neutral", text: "Modelo não carregado", tip: "O modelo é carregado na primeira pergunta (alguns segundos) e liberado após o tempo de inatividade configurado." };
+}
+
+const PROFILE_LABEL: Record<string, string> = { rapido: "Rápido", equilibrado: "Equilibrado", aprofundado: "Aprofundado", personalizado: "Personalizado" };
+
+function StatusBar({ st, onReload, activity }: { st: AIStatus; onReload: () => void; activity: Activity }) {
+  const badge = modelBadge(st, activity);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Badge tone="primary" icon={<Bot className="size-3" aria-hidden />}>
-        {st.settings.model}
-      </Badge>
+      <Tooltip content="Perfil de desempenho · altere em Configurações › Assistente de IA">
+        <span>
+          <Badge tone="primary" icon={<Bot className="size-3" aria-hidden />}>
+            {PROFILE_LABEL[st.settings.profile] ?? st.settings.profile} · {st.settings.model}
+          </Badge>
+        </span>
+      </Tooltip>
       <Tooltip content={`Somente ${st.privacy.endpoint}. Nenhum dado sai do computador${st.privacy.cloud_disabled ? "; recursos de nuvem do Ollama desativados" : ""}.`}>
         <span>
           <Badge tone="success" icon={<ShieldCheck className="size-3" aria-hidden />}>
@@ -101,9 +125,9 @@ function StatusBar({ st, onReload }: { st: AIStatus; onReload: () => void }) {
           </Badge>
         </span>
       </Tooltip>
-      <Tooltip content={loaded ? `Na memória: ${loaded.processor}` : "O modelo é carregado na primeira pergunta (alguns segundos) e liberado após o tempo de inatividade configurado."}>
-        <span>
-          <Badge tone={loaded ? "info" : "neutral"}>{loaded ? `Carregado · ${loaded.processor}` : "Modelo não carregado"}</Badge>
+      <Tooltip content={badge.tip}>
+        <span role="status">
+          <Badge tone={badge.tone}>{badge.text}</Badge>
         </span>
       </Tooltip>
       <Tooltip content="Atualizar status do Ollama">
@@ -131,6 +155,7 @@ export default function AssistantPage() {
   const [context, setContext] = useState<ContextItem[]>([]);
   const [groupNo, setGroupNo] = useState<number | undefined>(undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const draftRef = useRef<Draft | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [attaching, setAttaching] = useState(false);
   const [planMode, setPlanMode] = useState(false);
@@ -149,6 +174,25 @@ export default function AssistantPage() {
     setItems([]);
     setContext([]);
   }, [workspace]);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  // Indicador do modelo: atualiza quando a geração começa e, ocioso, a cada 30 s (o Ollama
+  // libera a memória após o tempo de inatividade configurado).
+  const generating = Boolean(draft?.firstToken);
+  const reloadStatus = status.reload;
+  useEffect(() => {
+    if (generating) reloadStatus();
+  }, [generating, reloadStatus]);
+  useEffect(() => {
+    if (draft) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") reloadStatus();
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [draft, reloadStatus]);
 
   useEffect(() => {
     if (!draft) return;
@@ -217,6 +261,10 @@ export default function AssistantPage() {
           return { ...d, content: d.content + String(e.delta ?? ""), queued: false };
         case "thinking":
           return { ...d, thinking: d.thinking + String(e.delta ?? "") };
+        case "facts":
+          return { ...d, facts: String(e.text ?? "") || null };
+        case "first_token":
+          return { ...d, firstToken: true };
         case "start":
           if (typeof e.conversation_id === "number") setConvId(e.conversation_id);
           return d;
@@ -232,7 +280,7 @@ export default function AssistantPage() {
     const ctx = opts.ctxOverride ?? contextFromItems(context, groupNo);
     if (planMode && !opts.regenerate) {
       setInput("");
-      setDraft({ opId: null, status: "Planejando com as funções permitidas", content: "", thinking: "", startedAt: Date.now(), queued: false });
+      setDraft({ opId: null, status: "Planejando com as funções permitidas", content: "", thinking: "", startedAt: Date.now(), queued: false, facts: null, firstToken: false });
       setElapsed(0);
       try {
         const plan = await call<AIPlan>("ai.plan", { request: text }, { track: false, onStart: (id) => setDraft((d) => (d ? { ...d, opId: id } : d)), onStream });
@@ -263,7 +311,7 @@ export default function AssistantPage() {
       setItems((xs) => [...xs, { type: "message", key: `u${Date.now()}`, m: { id: null, role: "user", content: text, status: "complete", model: null, stats: {} } }]);
       setInput("");
     }
-    setDraft({ opId: null, status: "Enviando", content: "", thinking: "", startedAt: Date.now(), queued: false });
+    setDraft({ opId: null, status: "Enviando", content: "", thinking: "", startedAt: Date.now(), queued: false, facts: null, firstToken: false });
     setElapsed(0);
     stick.current = true;
     const regenText = opts.regenerate ? [...items].reverse().find((x) => x.type === "message" && x.m.role === "user") : undefined;
@@ -288,10 +336,13 @@ export default function AssistantPage() {
     } catch (e) {
       const err = e instanceof EngineError ? e : new EngineError("internal_error", String(e));
       if (err.code === "cancelled") {
-        setDraft((d) => {
-          if (d?.content) setItems((xs) => [...xs, { type: "message", key: `s${Date.now()}`, m: { id: null, role: "assistant", content: d.content, status: "stopped", model: st?.settings.model ?? null, stats: {} } }]);
-          return d;
-        });
+        // Lê o rascunho pela ref: chamar setItems dentro de um atualizador de estado o executa
+        // duas vezes no modo estrito do React e duplicava a mensagem interrompida.
+        const partial = draftRef.current;
+        if (partial?.content) {
+          const stats = partial.facts ? { facts: partial.facts, stopped: true } : { stopped: true };
+          setItems((xs) => [...xs, { type: "message", key: `s${Date.now()}`, m: { id: null, role: "assistant", content: partial.content, status: "stopped", model: st?.settings.model ?? null, stats } }]);
+        }
         conversations.reload();
       } else {
         setItems((xs) => [...xs, { type: "error", key: `e${Date.now()}`, code: err.code, message: err.message }]);
@@ -451,7 +502,7 @@ export default function AssistantPage() {
             <h1 className="truncate text-md font-semibold">Assistente IA</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {st.ollama.reachable && st.enabled && <StatusBar st={st} onReload={status.reload} />}
+            {st.ollama.reachable && st.enabled && <StatusBar st={st} onReload={status.reload} activity={draft ? (draft.firstToken ? "generating" : "preparing") : "idle"} />}
             {!gate && (
               <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={newConversation} disabled={draft !== null}>
                 Nova
@@ -526,7 +577,17 @@ export default function AssistantPage() {
                   )
                 )}
                 {draft && (
-                  <StreamingView status={draft.status} elapsed={elapsed} content={draft.content} thinking={draft.thinking} showThinking={st.settings.show_thinking} queued={draft.queued} />
+                  <StreamingView
+                    status={draft.status}
+                    elapsed={elapsed}
+                    content={draft.content}
+                    thinking={draft.thinking}
+                    showThinking={st.settings.show_thinking}
+                    queued={draft.queued}
+                    facts={draft.facts}
+                    firstToken={draft.firstToken}
+                    think={st.settings.think}
+                  />
                 )}
               </div>
             </div>

@@ -103,7 +103,8 @@ def test_full_flow(ws: WorkspaceManager, fixtures_dir: Path, tmp_path: Path) -> 
     meta = export_run(db, run["id"], "xlsx", str(out_xlsx))
     assert meta["validated"] and out_xlsx.exists()
     wb = load_workbook(out_xlsx, read_only=True)
-    assert wb.sheetnames == ["Resumo", "Resultados", "Divergências", "Decisões", "Metodologia"]
+    # Revisão 2 do relatório: novas abas (Pendências, Estornos, Observações, Registros); as originais continuam.
+    assert {"Resumo", "Resultados", "Divergências", "Decisões", "Metodologia"} <= set(wb.sheetnames)
     rows = list(wb["Resultados"].iter_rows(values_only=True))
     assert len(rows) == 5
     by_key = {r[3]: r for r in rows[1:]}
@@ -240,3 +241,14 @@ def test_audit_trail_cannot_be_updated_or_deleted(ws: WorkspaceManager, fixtures
         with pytest.raises(sqlite3.DatabaseError, match="append-only"), db.transaction() as conn:
             conn.execute(sql)
     assert db.query_one("SELECT COUNT(*) n FROM recon_decisions")["n"] == 1
+
+
+def test_reset_demo_clears_only_demo_receipts(ws: WorkspaceManager) -> None:
+    root = ws.data_dir / "receipts"
+    (root / "demo").mkdir(parents=True)
+    (root / "personal").mkdir(parents=True)
+    (root / "demo" / "a.pdf").write_bytes(b"demo")
+    (root / "personal" / "b.pdf").write_bytes(b"pessoal")
+    ws.reset_demo()
+    assert list((root / "demo").iterdir()) == []
+    assert (root / "personal" / "b.pdf").read_bytes() == b"pessoal"

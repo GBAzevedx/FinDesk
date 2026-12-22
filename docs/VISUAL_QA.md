@@ -14,9 +14,39 @@
 
 Resoluções: 1024×768, 1280×720, 1366×768, 1440×900, 1536×864, 1920×1080, 2560×1440.
 
-Telas: Visão geral, Planilhas (conjunto aberto), Conciliação (lista), Resultado (com painel do registro aberto), Nova conciliação, Relatórios, Histórico, Configurações.
+Telas (1.0): 17.
+- **Desde a 0.1:** Visão geral, Planilhas (conjunto aberto), Conciliação (lista), Resultado (com painel do registro aberto), Nova conciliação, Relatórios, Histórico.
+- **Configurações:** cinco seções — Aparência, Dados, Backup, IA e Privacidade.
+- **Telas novas:** Automações, Documentos, Transações, Despesas, Benefícios.
 
-## Resultado da última execução (21/12/2026)
+A auditoria também acusa conteúdo deslocado dentro de áreas sem barra de rolagem: documento rolado verticalmente, ou `overflow: hidden` com `scrollTop > 0`.
+
+## Resultado da última execução (22/12/2026, 1.0)
+
+| Verificação | Resultado |
+|---|---|
+| Capturas geradas | **238** (119 claro + 119 escuro: 17 telas × 7 resoluções) |
+| Transbordamento e deslocamento | **0** ocorrências |
+| axe WCAG 2.1 AA | **0 violações** nas 34 combinações tela × tema |
+| Fluxos e2e (importar, conciliar A–D, decidir, exportar, demonstração isolada, console) | 3 de 3 aprovados |
+
+Problemas encontrados e corrigidos nesta rodada:
+- **axe:** `dl` com filhos inválidos no resumo da conciliação.
+- **axe:** estado vazio dentro de `role="table"` na tabela virtual, em Despesas e Benefícios.
+- **axe:** contraste 2,56:1 no texto de opções desativadas do Backup.
+- **Visual:** Configurações › IA deslocava o app 88 px para cima. A causa era um `scrollIntoView` herdado da página única.
+- **Visual:** o seletor de mês nativo mostrava "December 2026". Foi trocado por `MonthInput` (mês e ano em português).
+- **Visual:** nos cartões de indicador de Despesas, o texto de apoio passava por baixo do botão de metodologia.
+- **Visual:** valores em R$ apareciam cortados com reticências.
+  - Em Transações (1024 px), no valor principal: "R$ 1.049.96…".
+  - No resumo da conciliação (1280–1536 px), na legenda "Diferença absoluta nas divergências R$ 2…".
+  - Correção: o valor diminui de fonte com a largura do cartão, as legendas quebram em até duas linhas e a auditoria passou a acusar qualquer valor em R$ cortado.
+
+Limitação: as telas novas foram capturadas **sem dados**, porque a demonstração ainda não preenche esses módulos. Os estados com dados ficam para a simulação do §22.
+
+Revisão humana (amostra): capturas abertas em 1024, 1280, 1366 e 2560, nos dois temas.
+
+## Execução anterior (21/12/2026)
 
 | Verificação | Resultado |
 |---|---|

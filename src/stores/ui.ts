@@ -1,7 +1,19 @@
 import { create } from "zustand";
 import type { Workspace } from "@/services/engine/types";
 
-export type PageId = "dashboard" | "spreadsheets" | "reconciliation" | "reports" | "history" | "assistant" | "settings";
+export type PageId =
+  | "dashboard"
+  | "spreadsheets"
+  | "documents"
+  | "automations"
+  | "reconciliation"
+  | "transactions"
+  | "expenses"
+  | "benefits"
+  | "reports"
+  | "history"
+  | "assistant"
+  | "settings";
 
 /** Contexto com que o assistente é aberto a partir de outra tela ("Analisar com IA"). */
 export interface AssistantRequest {

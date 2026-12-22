@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::{PickedFile, DOC_EXT, INPUT_EXT};
+use crate::{PickedFile, DOC_EXT, INPUT_EXT, SOURCE_EXT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
@@ -16,6 +16,12 @@ pub enum TokenKind {
     Output,
     /// Documento anexado ao assistente de IA (PDF/TXT/CSV/XLSX), somente leitura.
     Document,
+    /// Arquivo de origem das ferramentas (planilhas, PDF, imagens), somente leitura.
+    Source,
+    /// Pasta escolhida para gravar arquivos novos (nunca sobrescreve: o motor escolhe nomes livres).
+    OutputDir,
+    /// Pasta autorizada para leitura (organizar documentos, automações por pasta).
+    Folder,
 }
 
 #[derive(Default)]
@@ -45,6 +51,26 @@ impl FileTokens {
 
     pub fn register_input(&self, path: &Path) -> Option<PickedFile> {
         self.register_readable(path, INPUT_EXT, TokenKind::Input)
+    }
+
+    pub fn register_source(&self, path: &Path) -> Option<PickedFile> {
+        self.register_readable(path, SOURCE_EXT, TokenKind::Source)
+    }
+
+    /// Pasta (saída ou leitura): absoluta, existente, não é link nem ponto de nova análise.
+    pub fn register_dir(&self, path: &Path, kind: TokenKind) -> Option<(String, String)> {
+        if !path.is_absolute() || !matches!(kind, TokenKind::OutputDir | TokenKind::Folder) {
+            return None;
+        }
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if !meta.is_dir() {
+            return None;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        Some((self.insert(path.to_path_buf(), kind), name))
     }
 
     pub fn register_document(&self, path: &Path) -> Option<PickedFile> {
@@ -120,5 +146,17 @@ mod tests {
         assert!(t.resolve(&tok, TokenKind::Input).is_none());
         assert_eq!(t.resolve(&tok, TokenKind::Output).unwrap(), PathBuf::from("C:\\saida\\r.pdf"));
         assert!(t.resolve("inexistente", TokenKind::Output).is_none());
+    }
+
+    #[test]
+    fn dirs_must_exist_and_be_dirs() {
+        let t = FileTokens::default();
+        let tmp = std::env::temp_dir();
+        let (tok, _) = t.register_dir(&tmp, TokenKind::OutputDir).unwrap();
+        assert!(t.resolve(&tok, TokenKind::Folder).is_none());
+        assert_eq!(t.resolve(&tok, TokenKind::OutputDir).unwrap(), tmp);
+        assert!(t.register_dir(&tmp.join("nao-existe-findesk-xyz"), TokenKind::Folder).is_none());
+        assert!(t.register_dir(Path::new("relativo"), TokenKind::Folder).is_none());
+        assert!(t.register_dir(&tmp, TokenKind::Input).is_none());
     }
 }

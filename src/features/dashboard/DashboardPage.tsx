@@ -83,7 +83,7 @@ export default function DashboardPage() {
             }
             actions={
               workspace === "demo" ? (
-                <Button variant="primary" icon={<FlaskConical className="size-4" />} onClick={() => navigate("settings")}>
+                <Button variant="primary" icon={<FlaskConical className="size-4" />} onClick={() => navigate("settings", { section: "dados" })}>
                   Ir para a demonstração
                 </Button>
               ) : (

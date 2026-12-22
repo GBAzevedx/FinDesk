@@ -28,6 +28,14 @@ export interface PickedOutput {
   name: string;
 }
 
+export interface PickedDir {
+  token: string;
+  name: string;
+}
+
+/** Filtros do diálogo de arquivos de origem das ferramentas. */
+export type SourceFilter = "sheets" | "pdf" | "images" | "pdf_images" | "any";
+
 export type TransportKind = "tauri" | "dev-bridge" | "none";
 
 export interface Transport {
@@ -41,14 +49,37 @@ export interface Transport {
   /** Documentos para o assistente de IA (PDF, TXT, CSV, XLSX) — tokens só de leitura. */
   pickDocuments(): Promise<PickedFile[]>;
   uploadFiles(files: File[]): Promise<PickedFile[]>;
-  pickOutputFile(defaultName: string, kind: "xlsx" | "pdf" | "csv"): Promise<PickedOutput | null>;
+  pickOutputFile(defaultName: string, kind: "xlsx" | "pdf" | "csv" | "zip"): Promise<PickedOutput | null>;
   downloadUrl(outputToken: string): string | null;
+  /**
+   * Arquivos de origem das ferramentas (planilhas, PDF, imagens). Somente leitura: os originais
+   * nunca são alterados. Enviar ao motor como `file` (um) ou `files` (lista de tokens).
+   */
+  pickSourceFiles(filter: SourceFilter, multiple?: boolean): Promise<PickedFile[]>;
+  /** Mesmo que pickSourceFiles, a partir de arquivos já escolhidos/arrastados no navegador. */
+  uploadSourceFiles(files: File[]): Promise<PickedFile[]>;
+  /**
+   * Pasta para gravar arquivos NOVOS (`output`, enviar como `out_dir`) ou pasta autorizada para
+   * leitura (`folder`, enviar como `folder`). `null` = cancelado ou não suportado neste modo.
+   */
+  pickDirectory(kind: "output" | "folder"): Promise<PickedDir | null>;
+  /** Pastas autorizadas para leitura só existem no app desktop. */
+  supportsFolders: boolean;
+  /** Link para baixar um arquivo que o motor gravou numa pasta de saída (somente no navegador). */
+  downloadFromDirUrl(dirToken: string, fileName: string): string | null;
   /** Arquivos arrastados para a janela (somente desktop; o Rust já os converteu em tokens). */
   onFilesDropped(cb: (files: PickedFile[], rejected: number) => void): () => void;
 }
 
 const INPUT_ACCEPT = ".csv,.tsv,.txt,.xlsx";
 const DOC_ACCEPT = ".pdf,.txt,.csv,.tsv,.xlsx";
+const SOURCE_ACCEPT: Record<SourceFilter, string> = {
+  sheets: INPUT_ACCEPT,
+  pdf: ".pdf",
+  images: ".png,.jpg,.jpeg,.tif,.tiff,.bmp",
+  pdf_images: ".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp",
+  any: ".csv,.tsv,.txt,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp",
+};
 
 function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -61,7 +92,7 @@ function createDevBridge(): Transport {
   const hot = import.meta.hot!;
   hot.on("findesk:event", (data: EngineMessage) => listeners.forEach((l) => l(data)));
 
-  async function upload(files: File[], purpose: "input" | "document" = "input"): Promise<PickedFile[]> {
+  async function upload(files: File[], purpose: "input" | "document" | "source" = "input"): Promise<PickedFile[]> {
     const out: PickedFile[] = [];
     for (const f of files) {
       const res = await fetch("/__findesk/upload", {
@@ -108,6 +139,25 @@ function createDevBridge(): Transport {
       });
     },
     uploadFiles: (files) => upload(files),
+    uploadSourceFiles: (files) => upload(files, "source"),
+    pickSourceFiles(filter, multiple = true) {
+      return new Promise((resolve, reject) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.multiple = multiple;
+        input.accept = SOURCE_ACCEPT[filter];
+        input.onchange = () => upload(Array.from(input.files ?? []), "source").then(resolve, reject);
+        input.click();
+      });
+    },
+    async pickDirectory(kind) {
+      if (kind === "folder") return null;
+      const res = await fetch("/__findesk/outdir", { method: "POST" });
+      if (!res.ok) throw new Error("outdir_failed");
+      return (await res.json()) as PickedDir;
+    },
+    supportsFolders: false,
+    downloadFromDirUrl: (dirToken, fileName) => `/__findesk/download-dir/${dirToken}/${encodeURIComponent(fileName)}`,
     async pickOutputFile(defaultName) {
       const res = await fetch(`/__findesk/output?name=${encodeURIComponent(defaultName)}`);
       if (!res.ok) return null;
@@ -165,6 +215,13 @@ function createTauriTransport(): Transport {
     },
     pickOutputFile: (defaultName, kind) => invoke<PickedOutput | null>("pick_output_file", { defaultName, kind }),
     downloadUrl: () => null,
+    pickSourceFiles: (filter, multiple = true) => invoke<PickedFile[]>("pick_source_files", { filter, multiple }),
+    async uploadSourceFiles() {
+      return [];
+    },
+    pickDirectory: (kind) => invoke<PickedDir | null>("pick_directory", { kind }),
+    supportsFolders: true,
+    downloadFromDirUrl: () => null,
     onFilesDropped(cb) {
       let stop: (() => void) | null = null;
       let cancelled = false;
@@ -209,6 +266,11 @@ function createNoTransport(): Transport {
     uploadFiles: async () => [],
     pickOutputFile: async () => null,
     downloadUrl: () => null,
+    pickSourceFiles: async () => [],
+    uploadSourceFiles: async () => [],
+    pickDirectory: async () => null,
+    supportsFolders: false,
+    downloadFromDirUrl: () => null,
     onFilesDropped: () => () => undefined,
   };
 }

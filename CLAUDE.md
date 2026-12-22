@@ -45,7 +45,7 @@ $env:FINDESK_REAL_AI='1'; engine\.venv\Scripts\python -m pytest engine\tests\tes
 ```
 
 ```powershell
-engine\.venv\Scripts\python -m mypy engine\findesk; engine\.venv\Scripts\python -m ruff check engine
+engine\.venv\Scripts\python -m mypy --config-file engine\pyproject.toml engine\findesk; engine\.venv\Scripts\python -m ruff check engine
 ```
 
 ## Mapa

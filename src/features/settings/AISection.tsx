@@ -1,12 +1,12 @@
 import { Bot, Cpu, Download, Gauge, HardDrive, MemoryStick, Plug, Power, RefreshCw, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { Skeleton } from "@/components/ui/States";
-import { type AISettings, type AIStats, type AIStatus, formatSeconds } from "@/features/assistant/api";
+import { AI_PROFILES, type AISettings, type AIStats, type AIStatus, formatSeconds } from "@/features/assistant/api";
 import { useEngineQuery } from "@/hooks/useEngineQuery";
 import { call, EngineError } from "@/services/engine/client";
 import { useUi } from "@/stores/ui";
@@ -54,7 +54,6 @@ function Toggle({ checked, onChange, label, description, disabled }: { checked: 
 
 export function AISection() {
   const toast = useUi((s) => s.toast);
-  const section = useUi((s) => s.route.params.section);
   const status = useEngineQuery<AIStatus>("ai.status", {});
   const [busy, setBusy] = useState<string | null>(null);
   const [bench, setBench] = useState<AIStats | null>(null);
@@ -62,10 +61,6 @@ export function AISection() {
   const [draft, setDraft] = useState<Partial<AISettings>>({});
   const ref = useRef<HTMLDivElement | null>(null);
   const st = status.data;
-
-  useEffect(() => {
-    if (section === "ai" && st) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [section, st]);
 
   const update = async (changes: Partial<AISettings>, ok?: string) => {
     setBusy("settings");
@@ -241,6 +236,44 @@ export function AISection() {
           </div>
         )}
 
+        <fieldset className="border-t border-border p-4">
+          <legend className="sr-only">Perfil de desempenho</legend>
+          <div className="mb-2 text-sm font-medium">Perfil de desempenho</div>
+          <div className="grid gap-2 lg:grid-cols-3" role="radiogroup" aria-label="Perfil de desempenho">
+            {AI_PROFILES.map((p) => {
+              const active = st.settings.profile === p.id;
+              const installed = st.models.some((m) => m.name === p.model || m.name === `${p.model}:latest`);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={busy === "settings"}
+                  onClick={() => void update({ profile: p.id }, `Perfil ${p.label} aplicado`)}
+                  className={cx(
+                    "rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                    active ? "border-primary bg-primary/5" : "border-border hover:bg-surface-hover",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="font-medium">{p.label}</span>
+                    {active && <Badge tone="primary">Ativo</Badge>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted">{p.description}</div>
+                  <div className={cx("mt-1 text-xs", installed ? "text-subtle" : "text-warning")}>
+                    {p.model}
+                    {!installed && " · não instalado"}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {st.settings.profile === "personalizado" && (
+            <p className="mt-2 text-xs text-muted">Parâmetros personalizados. Escolha um perfil para voltar aos valores recomendados.</p>
+          )}
+        </fieldset>
+
         <div className="grid gap-4 border-t border-border p-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Modelo">
             {(id) => (
@@ -276,9 +309,12 @@ export function AISection() {
               </Select>
             )}
           </Field>
-          <Field label="Orçamento de raciocínio (tokens)" hint="Ao atingir, o modelo para de raciocinar e responde. Sem limite pode não responder.">
+          <Field
+            label="Orçamento de raciocínio (tokens)"
+            hint={s.think ? "Ao atingir, o modelo para de raciocinar e responde. Sem limite pode não responder." : "Só vale com “Raciocinar antes de responder” ligado."}
+          >
             {(id, d) => (
-              <Select id={id} aria-describedby={d} value={s.thinking_budget} onChange={(e) => setDraft((x) => ({ ...x, thinking_budget: Number(e.target.value) }))}>
+              <Select id={id} aria-describedby={d} disabled={!s.think} value={s.thinking_budget} onChange={(e) => setDraft((x) => ({ ...x, thinking_budget: Number(e.target.value) }))}>
                 {[400, 600, 800, 1200, 1600, 2400, 0].map((v) => (
                   <option key={v} value={v}>
                     {v === 0 ? "Sem limite" : v.toLocaleString("pt-BR")}
@@ -317,6 +353,7 @@ export function AISection() {
         <div className="divide-y divide-border border-t border-border px-4 py-2">
           <Toggle checked={st.enabled} label="Ativar assistente de IA" description="Desativado, o FinDesk funciona normalmente sem IA." onChange={(v) => void update({ enabled: v }, v ? "Assistente ativado" : "Assistente desativado")} />
           <Toggle checked={st.settings.save_history} label="Salvar histórico de conversas" description="As conversas ficam só neste computador, no banco do ambiente ativo." onChange={(v) => void update({ save_history: v })} />
+          <Toggle checked={st.settings.think} label="Raciocinar antes de responder" description="Mais lento; ajuda em análises de divergências. O perfil Aprofundado liga isto." onChange={(v) => void update({ think: v })} />
           <Toggle checked={st.settings.show_thinking} label="Mostrar raciocínio do modelo" description="O qwen3:4b (Thinking 2507) raciocina antes de responder; por padrão isso fica oculto." onChange={(v) => void update({ show_thinking: v })} />
         </div>
 

@@ -14,7 +14,7 @@ import json
 import shutil
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -190,6 +190,7 @@ from findesk.storage import (  # noqa: E402
     m007_documents,
     m008_backup,
     m009_automations,
+    m010_recon,
 )
 
 MIGRATIONS += [
@@ -201,6 +202,7 @@ MIGRATIONS += [
         (7, m007_documents),
         (8, m008_backup),
         (9, m009_automations),
+        (10, m010_recon),
     )
     if mod.SQL.strip()
 ]
@@ -313,6 +315,37 @@ class Database:
         with self._lock:
             row: sqlite3.Row | None = self.conn.execute(sql, params).fetchone()
             return row
+
+    # -- backup online (módulo backup)
+    def schema_version(self) -> int:
+        """Versão do esquema deste banco (``PRAGMA user_version``)."""
+        with self._lock:
+            return self._current_version()
+
+    def backup_to(self, target: Path, *, pages: int = 256, progress: Callable[[int, int], None] | None = None) -> None:
+        """Cópia consistente do banco em uso para ``target`` (arquivo novo).
+
+        Usa a API de backup online do SQLite (``sqlite3.Connection.backup``), que lê as
+        páginas pela própria conexão e, portanto, inclui o que ainda está no WAL. O arquivo
+        do banco nunca é copiado diretamente. O lock da conexão é mantido durante a cópia:
+        nenhuma gravação deste processo acontece no meio (o resultado é um instantâneo).
+        A cópia sai em modo ``journal_mode=DELETE`` (arquivo único, sem -wal/-shm).
+        ``progress(restantes, total)`` pode lançar exceção para cancelar.
+        """
+        if target.exists():
+            raise FileExistsError(target.name)
+
+        def _cb(_status: int, remaining: int, total: int) -> None:
+            if progress is not None:
+                progress(remaining, total)
+
+        with self._lock:
+            dst = sqlite3.connect(target, isolation_level=None)
+            try:
+                self.conn.backup(dst, pages=pages, progress=_cb)
+                dst.execute("PRAGMA journal_mode = DELETE")
+            finally:
+                dst.close()
 
     def close(self) -> None:
         with self._lock:

@@ -59,7 +59,52 @@ Lista importações, conciliações, decisões, exportações e ações da demon
 - **Restaurar demonstração** apaga **somente** o banco de demonstração. Seus dados pessoais nunca são tocados.
 - **Voltar ao ambiente pessoal**: use o link na faixa do topo.
 
-## 9. Atalhos
+## 9. Ferramentas de planilha
+
+Em **Planilhas**, cada ferramenta segue os mesmos quatro passos: **Seleção**, **Parâmetros**, **Prévia e revisão** e **Resultado**. Nada é gravado antes de você clicar em **Executar e validar**. O resultado é sempre uma **cópia nova**: a planilha original continua igual.
+
+Exemplo: para somar os valores por categoria, abra **Agrupar e totalizar**, escolha o conjunto, marque a coluna "Categoria", escolha **Soma** da coluna "Valor" e, se quiser, **Incluir total geral**. A prévia mostra o resultado antes de gravar. Se escolher um formato em **Exportar também para arquivo**, o FinDesk cria um arquivo novo e confere o conteúdo depois de gravar.
+
+Valores ambíguos, como `1.234` sem o padrão definido ou datas com ano de 2 dígitos, **não** são convertidos sozinhos: vão para os rejeitados ou pedem que você escolha. Detalhes: [modules/SHEETS.md](modules/SHEETS.md).
+
+## 10. Transações, Despesas e Benefícios
+
+- **Transações** junta, numa consulta só, os registros das conciliações: filtros, indicadores e comparação de períodos ([modules/TRANSACTIONS.md](modules/TRANSACTIONS.md)).
+- **Despesas** guarda lançamentos, orçamentos por mês e comprovantes ([modules/EXPENSES.md](modules/EXPENSES.md)).
+- **Benefícios** confere o previsto contra o realizado por beneficiário: duplicados, ausentes e divergentes ([modules/BENEFITS.md](modules/BENEFITS.md)).
+
+Todos os valores são calculados em centavos exatos pelo motor. Nenhum desses módulos movimenta dinheiro ou se conecta a banco.
+
+## 11. Documentos
+
+Unir, separar, girar e comprimir PDFs, transformar fotos em PDF, extrair texto e tabelas, organizar arquivos por mês e encontrar duplicados. Os arquivos originais nunca são alterados: cada operação cria arquivos novos numa pasta que você escolhe. PDFs protegidos por senha são recusados: o FinDesk não tenta senhas nem remove proteções. O reconhecimento de texto em imagens (OCR) não está disponível nesta versão ([modules/DOCUMENTS.md](modules/DOCUMENTS.md)).
+
+## 12. Automações
+
+Um fluxo repete uma tarefa sozinho:
+- **Manual**: quando você clicar em executar.
+- **Agendado**: num intervalo ou num horário. Se o app estava fechado no horário, roda uma vez quando você abrir.
+- **Arquivo novo numa pasta**: no app desktop, numa pasta que você autorizar.
+- **Após outro fluxo**: logo depois que outro fluxo terminar.
+
+Comece por um dos 8 modelos em **Novo fluxo**, por exemplo "Backup diário" ou "Conciliar depois de importar". Neste último, você escolhe uma conciliação já feita como referência; cada planilha nova que chegar na pasta é conciliada com as mesmas regras.
+
+Os fluxos **só rodam com o FinDesk aberto**. Nada é agendado no Windows, e nenhum fluxo move ou apaga os seus arquivos ([modules/AUTOMATIONS.md](modules/AUTOMATIONS.md)).
+
+## 13. Backup
+
+Em **Configurações › Backup**, crie um backup, confira se ele está íntegro e restaure quando precisar. Desinstalar o FinDesk **não** apaga os seus dados ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)).
+
+## 14. Assistente de IA (opcional)
+
+Desligado por padrão. Usa só o Ollama instalado no seu computador. Os números das respostas vêm do motor do FinDesk, não do modelo. Em **Configurações › Assistente de IA**, escolha o perfil:
+- **Rápido**: respostas em poucos segundos, análise mais simples.
+- **Equilibrado** (padrão): neste PC, de 25 a 60 s.
+- **Aprofundado**: mais lento, melhor para divergências.
+
+Use **Parar resposta** para interromper. A IA não confirma conciliações, não altera dados e não movimenta dinheiro ([AI_USER_GUIDE.md](AI_USER_GUIDE.md)).
+
+## 15. Atalhos
 
 | Atalho | Ação |
 |---|---|

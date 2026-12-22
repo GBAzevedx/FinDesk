@@ -17,6 +17,14 @@ const KINDS: { value: string; label: string }[] = [
   { value: "reconciliation", label: "Conciliações" },
   { value: "decision", label: "Decisões manuais" },
   { value: "export", label: "Exportações" },
+  { value: "sheets", label: "Planilhas" },
+  { value: "documents", label: "Documentos" },
+  { value: "transactions_sync", label: "Transações" },
+  { value: "expense_import", label: "Despesas" },
+  { value: "benefit_import", label: "Benefícios" },
+  { value: "automation", label: "Automações" },
+  { value: "backup", label: "Backups" },
+  { value: "restore", label: "Restaurações" },
   { value: "demo", label: "Demonstração" },
 ];
 
@@ -98,7 +106,7 @@ export default function HistoryPage() {
               <tbody>
                 {items.map((op) => {
                   const st = STATUS[op.status];
-                  const linkable = op.ref_id !== null && op.status === "completed" && op.kind !== "export";
+                  const linkable = op.ref_id !== null && op.status === "completed" && ["reconciliation", "decision", "demo", "import"].includes(op.kind);
                   return (
                     <tr key={op.id} className="border-t border-border">
                       <td className="max-w-[480px] px-4 py-2.5">

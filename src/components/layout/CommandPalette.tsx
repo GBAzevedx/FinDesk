@@ -2,7 +2,7 @@ import * as RD from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { ArrowRightLeft, FileUp, GitCompareArrows, Moon, Search, Sheet, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
-import { ROUTES } from "@/app/routes";
+import { VISIBLE_ROUTES as ROUTES } from "@/app/routes";
 import { useEngineQuery } from "@/hooks/useEngineQuery";
 import type { Dataset, Run } from "@/services/engine/types";
 import { switchWorkspace } from "@/services/workspace";

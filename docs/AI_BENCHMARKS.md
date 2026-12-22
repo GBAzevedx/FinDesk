@@ -107,3 +107,50 @@ engine\.venv\Scripts\python scripts\bench_ai.py qwen3:4b 11434 4096,6144 3072
 ```
 
 Ou pela interface: **Configurações → Inteligência Artificial → Teste de desempenho**. Esse teste descarrega o modelo e mede carga, primeiro token, início da resposta, tokens/s e CPU/GPU com uma pergunta fixa.
+
+## Perfis de desempenho (1.0) — medição real em 22/12/2026
+
+Três perfis, escolhidos em Configurações › Assistente de IA (arquivo `qa/bench-ai-profiles.txt`):
+
+| Perfil | Modelo | Contexto | Limite | Raciocínio | Histórico |
+|---|---|---|---|---|---|
+| Rápido | qwen3:1.7b | 2.048 | 512 | desligado (nativo do modelo híbrido) | 3 mensagens |
+| **Equilibrado** (padrão) | qwen3:4b | 4.096 | 1.024 | oculto e curto: até 250 tokens, depois responde (ver "Correção do Equilibrado") | 5 |
+| Aprofundado | qwen3:4b | 6.144 | 2.048 | ligado, orçamento de 800 tokens | 8 |
+
+Condições da medição:
+- pergunta: "Analise esta planilha: total, média, duplicidades e o que merece atenção. Seja breve.";
+- planilha sintética de 201 linhas;
+- GTX 1650 4 GB, Ollama 0.40.25 com Vulkan.
+
+| Perfil | Resultado do motor | Resposta completa (modelo carregado) | Resposta completa (a frio) |
+|---|---|---|---|
+| Rápido | 0,03 s | **4,8 s** (62 tokens/s, 100% GPU) | 14,9 s |
+| Equilibrado | 0,03 s | **16,1 s** (17,6 tokens/s, 89% GPU) | 30,0 s |
+| Aprofundado | 0,03 s | 74,8 s (58 s raciocinando) | 94,0 s* |
+
+\* Nesta linha o modelo já estava carregado da medição anterior, então não foi uma medição a frio de verdade.
+
+Metas da especificação, com o modelo carregado:
+- primeiro conteúdo útil ≤ 10 s: **atingida** nos três perfis. O resultado do motor chega em 0,03 s, e o primeiro token em ≤ 0,2 s.
+- resposta ≤ 30 s: **atingida** no Rápido e no Equilibrado. O Aprofundado não atinge, porque raciocina de propósito.
+
+Decisões:
+- **Equilibrado é o perfil padrão.** Mantém o qwen3:4b, conforme a decisão do proprietário, e cai de 1–2 min para 16 s, porque deixa de raciocinar antes de responder.
+- Configurações antigas que nunca foram alteradas migram para o Equilibrado. As que foram personalizadas ficam como "Personalizado".
+- Uma primeira tentativa de desligar o raciocínio do qwen3:1.7b por pré-preenchimento fez o modelo repetir o contexto. Por isso, o FinDesk agora detecta o template híbrido (`not $.Think`) e usa `think=false` nativo nesses modelos.
+- Uma resposta do Equilibrado citou um valor que não estava nos dados ("R$ 1.000,00"). A checagem de valores do FinDesk sinalizou o valor na própria resposta.
+
+### Correção do Equilibrado (22/12/2026)
+
+A medição acima usou uma pergunta curta. Na validação na tela, uma pergunta longa ("Explique em detalhes, em 10 tópicos…") fez o Equilibrado escrever o raciocínio em inglês como resposta ("Okay, the user is asking…"). O pré-preenchimento não impede o qwen3:4b atual de raciocinar de novo dentro da resposta.
+
+Medição comparando as formas de desligar o raciocínio (`qa/think-leak.txt`; qwen3:4b, mesmo equipamento, 3 perguntas, 900 tokens):
+
+| Forma | Raciocínio na resposta | Tempo |
+|---|---|---|
+| Pré-preenchimento (antes) | 2 de 3 perguntas | 9,7 s / 43,3 s / 45,5 s |
+| Raciocínio nativo oculto, sem limite | não, mas **nenhuma resposta**: os 900 tokens acabaram raciocinando | 42–44 s |
+| **Raciocínio nativo oculto, limite de 250 tokens + fechamento** (agora) | não, nas 3 (a pergunta longa foi repetida 2 vezes, limpa) | 25,0 s / 57,6 s / 27,3 s |
+
+O Equilibrado passou a usar a terceira forma (`SHORT_THINKING_BUDGET` em `engine/findesk/ai/service.py`). Na tela, a pergunta longa saiu em português, sem raciocínio: primeira resposta em 13,5 s, total de 49,9 s, 21,2 tokens/s, 89% GPU. Custo: na pergunta curta (a primeira das três), o tempo subiu de 9,7 s para 25,0 s. A tabela de perfis acima (16,1 s) foi medida antes desta correção e não foi refeita. Modelos híbridos (qwen3:1.7b, Rápido) continuam com `think=false` nativo.

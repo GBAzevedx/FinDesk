@@ -35,7 +35,7 @@ export default function ReportsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Relatórios"
-        description="Gere relatórios de conciliação em Excel, PDF ou CSV. Cada exportação cria um arquivo novo e é validada após a gravação."
+        description="Gere relatórios de conciliação em Excel, PDF ou CSV. Cada exportação cria um arquivo novo; depois de gravado, o arquivo é reaberto e as contagens e somas são conferidas com o banco."
       />
 
       <Card className="overflow-hidden">

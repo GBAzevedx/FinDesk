@@ -6,10 +6,21 @@ import { Field, Input, Select } from "@/components/ui/Field";
 import { EmptyState, ErrorState, ProgressBar, Skeleton } from "@/components/ui/States";
 import { useEngineQuery } from "@/hooks/useEngineQuery";
 import { call, cancel, EngineError } from "@/services/engine/client";
-import type { Dataset, Mapping, MappingField, ReconConfig, Run, Strategy } from "@/services/engine/types";
+import type { Dataset, Mapping, ReconConfig, Run, Strategy } from "@/services/engine/types";
 import { useUi } from "@/stores/ui";
 import { cx } from "@/utils/cx";
 import { formatCents, formatInt, parseCentsInput } from "@/utils/format";
+import {
+  advancedProblems,
+  LATE_MAX_DAYS,
+  MISSING_MAX_DAYS,
+  type ReconConfigV2,
+  type ReconField,
+  type ReconMapping,
+  SPLIT_DEFAULTS,
+  SPLIT_LIMITS,
+  type SplitOptions,
+} from "./reconModel";
 
 interface Suggest {
   columns: string[];
@@ -23,10 +34,11 @@ const STRATEGIES: { id: Strategy; title: string; text: string }[] = [
   { id: "amount_date", title: "Valor + janela de datas", text: "Sem identificador. Só concilia pares únicos; ambiguidades vão para revisão." },
 ];
 
-const FIELDS_L: { f: MappingField; label: string; hint?: string }[] = [
+const FIELDS_L: { f: ReconField; label: string; hint?: string }[] = [
   { f: "key", label: "Chave de correspondência", hint: "ID da transação, NSU, referência" },
   { f: "amount", label: "Valor bruto" },
   { f: "fee", label: "Taxa", hint: "Usada se a regra de taxa for “por coluna”" },
+  { f: "discount", label: "Desconto", hint: "Subtraído do bruto antes da taxa" },
   { f: "net", label: "Valor líquido", hint: "Se informado, é o valor esperado" },
   { f: "date", label: "Data" },
   { f: "status", label: "Situação", hint: "Usada para identificar estornos" },
@@ -34,7 +46,7 @@ const FIELDS_L: { f: MappingField; label: string; hint?: string }[] = [
   { f: "description", label: "Descrição" },
   { f: "currency", label: "Moeda" },
 ];
-const FIELDS_R: { f: MappingField; label: string; hint?: string }[] = [
+const FIELDS_R: { f: ReconField; label: string; hint?: string }[] = [
   { f: "key", label: "Chave de correspondência" },
   { f: "amount", label: "Valor recebido" },
   { f: "date", label: "Data" },
@@ -58,6 +70,51 @@ function Section({ n, title, description, children }: { n: number; title: string
   );
 }
 
+function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+      {children}
+    </label>
+  );
+}
+
+function NumberField({
+  label,
+  hint,
+  value,
+  range,
+  onChange,
+  disabled,
+  step = 1,
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  range: readonly [number, number];
+  onChange: (v: number) => void;
+  disabled?: boolean;
+  step?: number;
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      {(id, d) => (
+        <Input
+          id={id}
+          aria-describedby={d}
+          type="number"
+          min={range[0]}
+          max={range[1]}
+          step={step}
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(Math.max(range[0], Math.min(range[1], Math.trunc(Number(e.target.value) || 0))))}
+        />
+      )}
+    </Field>
+  );
+}
+
 function MappingEditor({
   side,
   datasetId,
@@ -69,8 +126,8 @@ function MappingEditor({
 }: {
   side: "L" | "R";
   datasetId: number | null;
-  mapping: Mapping;
-  setMapping: (m: Mapping) => void;
+  mapping: ReconMapping;
+  setMapping: (m: ReconMapping) => void;
   style: "br" | "us";
   setStyle: (s: "br" | "us") => void;
   strategy: Strategy;
@@ -100,7 +157,7 @@ function MappingEditor({
 
   const amountCol = mapping.amount ?? mapping.net;
   const detected = amountCol ? sug.data.money_styles[amountCol] : undefined;
-  const required = (f: MappingField) => f === "amount" || (f === "key" && strategy !== "amount_date") || (f === "date" && strategy !== "id_amount");
+  const required = (f: ReconField) => f === "amount" || (f === "key" && strategy !== "amount_date") || (f === "date" && strategy !== "id_amount");
 
   return (
     <div className="flex flex-col gap-4">
@@ -162,7 +219,7 @@ export function NewReconWizard() {
   const [leftId, setLeftId] = useState<number | null>(params.left ? Number(params.left) : null);
   const [rightId, setRightId] = useState<number | null>(params.right ? Number(params.right) : null);
   const [strategy, setStrategy] = useState<Strategy>("id_amount");
-  const [leftMap, setLeftMap] = useState<Mapping>({});
+  const [leftMap, setLeftMap] = useState<ReconMapping>({});
   const [rightMap, setRightMap] = useState<Mapping>({});
   const [leftStyle, setLeftStyle] = useState<"br" | "us">("br");
   const [rightStyle, setRightStyle] = useState<"br" | "us">("br");
@@ -174,6 +231,10 @@ export function NewReconWizard() {
   const [amountTol, setAmountTol] = useState("0,00");
   const [reversal, setReversal] = useState("estorno, estornado, estornada");
   const [caseSensitive, setCaseSensitive] = useState(false);
+  const [split, setSplit] = useState<SplitOptions>(SPLIT_DEFAULTS);
+  const [negativeIsReversal, setNegativeIsReversal] = useState(false);
+  const [lateDays, setLateDays] = useState(0);
+  const [missingDays, setMissingDays] = useState(0);
   const [name, setName] = useState("");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ stage: "", done: 0, total: 0 });
@@ -192,6 +253,8 @@ export function NewReconWizard() {
   const pctBps = Math.round(Number(feePct.replace(",", ".")) * 100);
   const fixedCents = parseCentsInput(feeFixed);
   const tolCents = parseCentsInput(amountTol);
+  // Na estratégia só por identificador as datas não são comparadas: o atraso fica desligado.
+  const effectiveLate = strategy === "id_amount" ? 0 : lateDays;
 
   const problems = useMemo(() => {
     const p: string[] = [];
@@ -205,8 +268,10 @@ export function NewReconWizard() {
     if (feeMode === "percent" && (!Number.isFinite(pctBps) || pctBps < 0 || pctBps > 10000)) p.push("Percentual de taxa inválido.");
     if (feeMode === "percent" && fixedCents === null) p.push("Tarifa fixa inválida.");
     if (tolCents === null) p.push("Tolerância de valor inválida.");
+    if (leftMap.discount && leftMap.net) p.push("Com valor líquido mapeado, o desconto não é usado: remova um dos dois.");
+    p.push(...advancedProblems({ split, negativeIsReversal, lateDays: effectiveLate, missingDays }, strategy, dateTol, Boolean(leftMap.date && rightMap.date)));
     return p;
-  }, [leftId, rightId, leftMap, rightMap, strategy, feeMode, pctBps, fixedCents, tolCents]);
+  }, [leftId, rightId, leftMap, rightMap, strategy, feeMode, pctBps, fixedCents, tolCents, split, negativeIsReversal, effectiveLate, missingDays, dateTol]);
 
   const swap = () => {
     setLeftId(rightId);
@@ -215,7 +280,7 @@ export function NewReconWizard() {
 
   const run = async () => {
     if (problems.length || !leftId || !rightId) return;
-    const config: ReconConfig = {
+    const config: ReconConfigV2 = {
       name: name.trim() || `${leftDs?.name ?? "Referência"} × ${rightDs?.name ?? "Confirmação"}`,
       strategy,
       left: { dataset_id: leftId, columns: leftMap, money_style: leftStyle },
@@ -228,6 +293,10 @@ export function NewReconWizard() {
         .map((s) => s.trim())
         .filter(Boolean),
       case_sensitive_keys: caseSensitive,
+      split: split.one_to_many || split.many_to_one ? split : SPLIT_DEFAULTS,
+      negative_is_reversal: negativeIsReversal,
+      late_settlement_days: effectiveLate,
+      missing_after_days: missingDays,
     };
     setRunning(true);
     setError(null);
@@ -410,6 +479,71 @@ export function NewReconWizard() {
               </label>
             </div>
           </Section>
+
+          <Section n={5} title="Situações avançadas" description="Tudo desligado por padrão. Combinações ambíguas ou acima do limite vão para revisão manual — nunca são conciliadas por palpite.">
+            <div className="flex flex-col gap-5">
+              <fieldset className="flex flex-col gap-3">
+                <legend className="mb-2 text-sm font-semibold">Liquidações parciais e agrupadas</legend>
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                  <Check checked={split.one_to_many} onChange={(v) => setSplit({ ...split, one_to_many: v })}>
+                    Um registro de referência pago em várias partes (1:N)
+                  </Check>
+                  <Check checked={split.many_to_one} onChange={(v) => setSplit({ ...split, many_to_one: v })}>
+                    Vários registros pagos em um único repasse (N:1)
+                  </Check>
+                </div>
+                {(split.one_to_many || split.many_to_one) && (
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <NumberField
+                      label="Registros por grupo (máx.)"
+                      hint="Entre 2 e 10"
+                      value={split.max_group_size}
+                      range={SPLIT_LIMITS.max_group_size}
+                      onChange={(v) => setSplit({ ...split, max_group_size: v })}
+                    />
+                    <NumberField
+                      label="Janela de datas (dias)"
+                      hint="Todas as partes dentro desta janela (quando há datas mapeadas)"
+                      value={split.window_days}
+                      range={SPLIT_LIMITS.window_days}
+                      onChange={(v) => setSplit({ ...split, window_days: v })}
+                    />
+                    <NumberField
+                      label="Limite de combinações"
+                      hint="Atingido o limite, o grupo vai para revisão"
+                      value={split.max_combinations}
+                      range={SPLIT_LIMITS.max_combinations}
+                      step={1000}
+                      disabled={strategy !== "amount_date"}
+                      onChange={(v) => setSplit({ ...split, max_combinations: v })}
+                    />
+                  </div>
+                )}
+              </fieldset>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <NumberField
+                  label="Liquidação atrasada até (dias)"
+                  hint={strategy === "id_amount" ? "Exige estratégia com data" : lateDays ? "Valor certo fora da tolerância de data, dentro deste prazo" : "0 = desligado"}
+                  value={lateDays}
+                  range={[0, LATE_MAX_DAYS]}
+                  disabled={strategy === "id_amount"}
+                  onChange={setLateDays}
+                />
+                <NumberField
+                  label="Considerar ausente após (dias)"
+                  hint={missingDays ? "Sem pagamento após este prazo ⇒ ausente; antes ⇒ pendente" : "0 = todo não pago é ausente"}
+                  value={missingDays}
+                  range={[0, MISSING_MAX_DAYS]}
+                  onChange={setMissingDays}
+                />
+                <div className="self-end pb-2">
+                  <Check checked={negativeIsReversal} onChange={setNegativeIsReversal}>
+                    Valores negativos indicam estorno
+                  </Check>
+                </div>
+              </div>
+            </div>
+          </Section>
         </div>
 
         <aside className="flex flex-col gap-4 xl:sticky xl:top-0">
@@ -431,6 +565,12 @@ export function NewReconWizard() {
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted">Estratégia</dt>
                   <dd className="text-right">{STRATEGIES.find((s) => s.id === strategy)?.title}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Parciais / agrupados</dt>
+                  <dd className="text-right">
+                    {split.one_to_many || split.many_to_one ? [split.one_to_many && "1:N", split.many_to_one && "N:1"].filter(Boolean).join(" e ") : "desligado"}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted">Tolerância de valor</dt>

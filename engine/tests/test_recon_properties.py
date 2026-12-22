@@ -63,7 +63,11 @@ def test_invariants(lrows, rrows, strat, tol, fee_mode) -> None:  # type: ignore
         assert g.left or g.right
         assert g.difference_cents == g.actual_cents - g.expected_cents
         if g.status == Status.RECONCILED:
-            assert len(g.left) == 1 and len(g.right) == 1
+            # Revisão 2: lançamentos de estorno com a mesma chave acompanham o original (estorno parcial)
+            # e um estorno total pode ser anulado por repasse + débito na confirmação.
+            originals, _entries, markers = g.roles()
+            assert len(originals) == 1 and not markers
+            assert len(g.right) == 1 or g.reason == "reversal_settled"
             assert abs(g.difference_cents) <= cfg.amount_tolerance_cents
         if g.status == Status.PENDING:
             assert g.right == []

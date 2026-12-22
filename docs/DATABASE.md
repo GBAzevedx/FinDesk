@@ -28,6 +28,22 @@ SQLite, **um arquivo por ambiente**: `personal.sqlite3` e `demo.sqlite3`. Os doi
 
 "Limpar histórico" (Configurações → Inteligência Artificial) apaga `ai_conversations`/`ai_messages` do ambiente ativo e executa `VACUUM`. As configurações da IA não ficam no banco: ficam em `ai_settings.json` na pasta de dados (gravação atômica), porque valem para os dois ambientes.
 
+## Tabelas dos módulos (migrações 4–10)
+
+Cada módulo tem a sua migração em `engine/findesk/storage/mNNN_<módulo>.py`. O detalhe de cada uma está no documento do módulo.
+
+| Migração | Módulo | O que cria ou altera | Detalhes |
+|---|---|---|---|
+| 4 | Planilhas | Colunas novas em `datasets`: `origin` (`import`/`derived`), `parent_ids_json`, `operation`, `params_json`, `column_types_json`. Tabela `sheets_templates`, com os modelos de operação salvos. | [SHEETS.md](modules/SHEETS.md) |
+| 5 | Despesas e benefícios | Tabelas `fin_*`:<ul><li>despesas, cadastros, importações, notas, comprovantes, orçamentos e limites;</li><li>beneficiários, lotes, valores previstos e créditos.</li></ul>Valores em centavos. | [EXPENSES.md](modules/EXPENSES.md), [BENEFITS.md](modules/BENEFITS.md) |
+| 6 | Transações | Tabelas:<ul><li>`tx_sources`: uma fonte por planilha importada, com `ON DELETE CASCADE`;</li><li>`tx_transactions`: centavos, data ISO, papel e situação da conciliação copiados para a tabela;</li><li>`tx_rejections`: linhas recusadas, com o motivo.</li></ul> | [TRANSACTIONS.md](modules/TRANSACTIONS.md) |
+| 7 | Documentos | **Vazia e reservada para sempre.** O módulo não grava tabelas; o Histórico registra as operações com `kind = 'documents'`. | [DOCUMENTS.md](modules/DOCUMENTS.md) |
+| 8 | Backup | **Vazia e reservada para sempre.** As preferências ficam em `backup_settings.json`, porque valem para os dois ambientes e não podem voltar com a restauração de um banco antigo. | [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) |
+| 9 | Automações | Tabelas:<ul><li>`automation_flows`: gatilho e passos em JSON, pastas, `after_flow_id` com `SET NULL`;</li><li>`automation_runs`: com `CASCADE`;</li><li>`automation_files`: arquivos já vistos e processados por fluxo, `WITHOUT ROWID`.</li></ul> | — |
+| 10 | Conciliação | Colunas `gross_cents`, `discount_cents`, `fee_cents`, `reversal_cents` e `rule` em `recon_groups`. Tabela `recon_notes`, somente inserção: os gatilhos bloqueiam `UPDATE` e `DELETE`. | [FINANCIAL_VALIDATION.md](FINANCIAL_VALIDATION.md) |
+
+Todas as tabelas novas são `STRICT`.
+
 ## Datas e horas
 
 Datas e horas de sistema são gravadas em **UTC ISO 8601** (`2026-12-21T23:41:05+00:00`). A Visão geral converte os períodos ("hoje", "30 dias") para **dias locais**, usando o deslocamento de fuso enviado pela interface (`tz_offset_minutes`). Datas de negócio (data do pagamento, data do repasse) são guardadas como `aaaa-mm-dd`, sem fuso.
@@ -37,7 +53,12 @@ Datas e horas de sistema são gravadas em **UTC ISO 8601** (`2026-12-21T23:41:05
 - Nunca edite uma migração existente; acrescente `(n+1, sql)` em `MIGRATIONS`.
 - Cada migração roda dentro de uma transação. Se falhar, o `user_version` não avança.
 - Um banco com `user_version` maior que o suportado é recusado: o motor não tenta "rebaixar" o esquema.
+- **Uma migração vazia é pulada, mas a versão do banco avança além dela.** Por isso:
+  - um número que saiu vazio numa versão publicada nunca ganha SQL depois, porque os bancos já migrados não o aplicariam;
+  - os números 7 e 8 estão reservados para sempre, e um esquema novo desses módulos usa o próximo número livre;
+  - o teste `engine/tests/test_migration_numbers.py` garante isso.
+- Antes da 1.0, os bancos reais deste PC estavam na versão 2 ou 3. Recebem as migrações 4–10 em ordem, na primeira abertura, numa transação por migração.
 
 ## Backup
 
-Por enquanto é manual. Feche o FinDesk e copie a pasta `data`. Um backup/restauração pela interface está no [ROADMAP](ROADMAP.md).
+Backup, verificação, retenção e restauração pela interface, em Configurações › Backup e restauração. O formato, as garantias e a recuperação de uma restauração interrompida estão em [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md). O backup **não é criptografado**.

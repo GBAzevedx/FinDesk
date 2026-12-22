@@ -12,10 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from findesk.core.cancel import Progress
-from findesk.core.errors import NotFoundError
+from findesk.core.errors import CancelledError, FinDeskError, NotFoundError
 from findesk.core.money import detect_money_style
-from findesk.ingestion.reader import ENCODING_LABELS, Cell, ReadOptions, Table, read_table
-from findesk.security.paths import display_name, validate_input_file
+from findesk.ingestion.profile import PROFILE_SAMPLE, profile_values
+from findesk.ingestion.reader import ENCODING_LABELS, Cell, ReadOptions, Table, list_sheets, read_table
+from findesk.security.paths import display_name, validate_input_file, validate_input_files
 from findesk.services.workspace import log_operation_end, log_operation_start
 from findesk.storage.db import Database, decode_row, encode_row, utcnow
 
@@ -23,10 +24,22 @@ PREVIEW_ROWS = 100
 INSERT_BATCH = 2000
 
 
-def cell_to_display(cell: Cell) -> str:
+def format_br_number(value: Decimal, places: int = 2) -> str:
+    """``Decimal`` → ``1.234,56`` (sem símbolo). Quantização exata: o valor já vem com as casas certas."""
+    q = value.quantize(Decimal(1).scaleb(-places)) if places > 0 else value.quantize(Decimal(1))
+    sign = "-" if q < 0 else ""
+    text = format(abs(q), "f")
+    whole, _, frac = text.partition(".")
+    whole = f"{int(whole):,}".replace(",", ".")
+    return f"{sign}{whole},{frac}" if frac else f"{sign}{whole}"
+
+
+def cell_to_display(cell: Cell, col_type: str | None = None) -> str:
     if cell is None:
         return ""
     if isinstance(cell, Decimal):
+        if col_type in ("money", "percent") and cell == cell.quantize(Decimal("0.01")):
+            return format_br_number(cell, 2)
         return format(cell, "f")
     if isinstance(cell, datetime):
         return cell.strftime("%d/%m/%Y %H:%M") if (cell.hour or cell.minute) else cell.strftime("%d/%m/%Y")
@@ -92,6 +105,7 @@ def _column_profiles(table: Table) -> list[dict[str, Any]]:
     profiles = []
     for i, name in enumerate(table.columns):
         values = [r[i] for r in table.rows]
+        detected = profile_values(values)
         non_empty = [v for v in values if v is not None and not (isinstance(v, str) and v.strip() == "")]
         numeric = sum(1 for v in non_empty if isinstance(v, Decimal))
         dates = sum(1 for v in non_empty if isinstance(v, datetime))
@@ -103,6 +117,13 @@ def _column_profiles(table: Table) -> list[dict[str, Any]]:
                 "numeric_cells": numeric,
                 "date_cells": dates,
                 "leading_zeros": any(isinstance(v, str) and len(v) > 1 and v.startswith("0") and v.isdigit() for v in non_empty),
+                # Tipo detectado (informativo: nada é convertido na importação).
+                "detected_type": detected["type"],
+                "type_label": detected["type_label"],
+                "invalid": detected["invalid"],
+                "examples_invalid": detected["examples_invalid"],
+                "ambiguity": detected.get("ambiguity"),
+                "sampled": detected["sampled"],
             }
         )
     return profiles
@@ -120,7 +141,10 @@ def _file_digest(path: Path, options: ReadOptions) -> str:
 def inspect_file(path_str: str, options: ReadOptions, progress: Progress) -> dict[str, Any]:
     path = validate_input_file(path_str)
     progress.update("Analisando arquivo", 0, 0, force=True)
-    table, total = read_table(path, options, progress, preview_limit=PREVIEW_ROWS)
+    # Perfil numa amostra maior que a pré-visualização; o arquivo inteiro é percorrido para contar linhas.
+    table, total = read_table(path, options, progress, preview_limit=PROFILE_SAMPLE)
+    profiles = _column_profiles(table)
+    table.rows = table.rows[:PREVIEW_ROWS]
     return {
         "file_name": display_name(path),
         "kind": table.kind,
@@ -132,7 +156,8 @@ def inspect_file(path_str: str, options: ReadOptions, progress: Progress) -> dic
         "sheets": table.sheets,
         "header_row": table.header_row,
         "columns": table.columns,
-        "column_profiles": _column_profiles(table),
+        "column_profiles": profiles,
+        "custom_headers": options.custom_headers,
         "preview": [[cell_to_display(c) for c in r] for r in table.rows],
         "total_rows": total,
         "truncated": table.truncated,
@@ -191,7 +216,15 @@ def store_table(db: Database, table: Table, name: str, source_name: str, kind: s
     return dataset_id
 
 
+def _json_or(row: Any, key: str, default: Any) -> Any:
+    # Colunas da migração 4 (conjuntos derivados); ausentes em bancos antigos.
+    if key not in row.keys() or row[key] is None:
+        return default
+    return json.loads(row[key])
+
+
 def _dataset_dict(row: Any) -> dict[str, Any]:
+    keys = row.keys()
     return {
         "id": row["id"],
         "name": row["name"],
@@ -205,6 +238,10 @@ def _dataset_dict(row: Any) -> dict[str, Any]:
         "header_row": row["header_row"],
         "warnings": json.loads(row["warnings_json"]),
         "imported_at": row["imported_at"],
+        "origin": row["origin"] if "origin" in keys else "import",
+        "parent_ids": _json_or(row, "parent_ids_json", []),
+        "operation": row["operation"] if "operation" in keys else None,
+        "column_types": _json_or(row, "column_types_json", {}),
     }
 
 
@@ -236,10 +273,15 @@ def page_rows(db: Database, dataset_id: int, offset: int, limit: int) -> dict[st
         "SELECT row_index, data_json FROM dataset_rows WHERE dataset_id = ? AND row_index >= ? ORDER BY row_index LIMIT ?",
         (dataset_id, offset, limit),
     )
+    types = [ds["column_types"].get(c) for c in ds["columns"]]
     return {
         "columns": ds["columns"],
         "total": ds["row_count"],
-        "rows": [{"index": r["row_index"], "cells": [cell_to_display(c) for c in decode_row(r["data_json"])]} for r in rows],
+        "column_types": ds["column_types"],
+        "rows": [
+            {"index": r["row_index"], "cells": [cell_to_display(c, types[i] if i < len(types) else None) for i, c in enumerate(decode_row(r["data_json"]))]}
+            for r in rows
+        ],
     }
 
 
@@ -272,3 +314,78 @@ def suggest(db: Database, dataset_id: int) -> dict[str, Any]:
         "mapping": {"L": suggest_mapping(ds["columns"], side="L"), "R": suggest_mapping(ds["columns"], side="R")},
         "money_styles": styles,
     }
+
+
+# ------------------------------------------------------- vários arquivos e várias abas
+
+
+def _sheet_summaries(path: Path, options: ReadOptions, progress: Progress) -> list[dict[str, Any]]:
+    """Linhas e colunas de cada aba (percorre as abas sem manter linhas em memória)."""
+    out = []
+    for name in list_sheets(path):
+        progress.token.check()
+        try:
+            t, total = read_table(path, ReadOptions(sheet=name, header_row=options.header_row, max_rows=options.max_rows), None, preview_limit=0)
+            out.append({"name": name, "rows": total, "columns": len(t.columns), "error": None})
+        except FinDeskError as exc:
+            out.append({"name": name, "rows": 0, "columns": 0, "error": exc.message})
+    return out
+
+
+def inspect_files(paths: list[str], options: ReadOptions, progress: Progress, *, with_sheets: bool = True) -> list[dict[str, Any]]:
+    """Pré-visualização de vários arquivos. Erros de um arquivo não impedem os demais."""
+    valid = validate_input_files(paths, allowed_extensions={".csv", ".tsv", ".txt", ".xlsx"})
+    out: list[dict[str, Any]] = []
+    for i, path in enumerate(valid):
+        progress.update(f"Analisando {display_name(path)}", i, len(valid), force=True)
+        try:
+            info = inspect_file(str(path), options, progress)
+            if with_sheets and info["kind"] == "xlsx":
+                info["sheets_info"] = _sheet_summaries(path, options, progress)
+            out.append({"ok": True, **info})
+        except CancelledError:
+            raise
+        except FinDeskError as exc:
+            out.append({"ok": False, "file_name": display_name(path), "error": exc.to_dict()})
+    return out
+
+
+def import_files(db: Database, items: list[dict[str, Any]], progress: Progress) -> dict[str, Any]:
+    """Importa vários arquivos; cada aba escolhida vira um conjunto separado.
+
+    ``items``: ``[{"path": str, "options": ReadOptions, "sheets": "all" | [nomes] | None, "name": str | None}]``.
+    Cada conjunto é gravado numa transação própria: se um arquivo falhar, os demais continuam
+    e a falha é relatada. Cancelamento interrompe a fila (o conjunto em andamento não é gravado).
+    """
+    validate_input_files([it["path"] for it in items], allowed_extensions={".csv", ".tsv", ".txt", ".xlsx"})
+    imported: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    jobs: list[tuple[dict[str, Any], str | None]] = []
+    for it in items:
+        path = Path(it["path"])
+        sheets = it.get("sheets")
+        if path.suffix.lower() == ".xlsx" and sheets is not None:
+            try:
+                names = list_sheets(path) if sheets == "all" else list(sheets)
+            except FinDeskError as exc:
+                failed.append({"file_name": display_name(path), "sheet": None, **exc.to_dict()})
+                continue
+            jobs.extend((it, n) for n in names)
+        else:
+            jobs.append((it, None))
+    for i, (it, sheet) in enumerate(jobs):
+        path = Path(it["path"])
+        progress.update(f"Importando {display_name(path)}" + (f" · {sheet}" if sheet else ""), i, len(jobs), force=True)
+        opts: ReadOptions = it["options"]
+        if sheet is not None:
+            opts = ReadOptions(**{**opts.__dict__, "sheet": sheet})
+        base = it.get("name") or path.stem
+        name = f"{base} · {sheet}" if sheet is not None and (it.get("sheets") == "all" or len(it.get("sheets") or []) > 1) else base
+        try:
+            imported.append(import_file(db, str(path), opts, name, progress))
+        except CancelledError:
+            raise
+        except FinDeskError as exc:
+            failed.append({"file_name": display_name(path), "sheet": sheet, **exc.to_dict()})
+    progress.update("Importação concluída", len(jobs), len(jobs), force=True)
+    return {"imported": imported, "failed": failed}

@@ -1,8 +1,19 @@
 /** Tipos do FinDesk AI — espelham as respostas de `engine/findesk/ai`. */
 
+export type AIProfileId = "rapido" | "equilibrado" | "aprofundado" | "personalizado";
+
+/** Perfis de desempenho (espelham PROFILES de engine/findesk/ai/settings.py). */
+export const AI_PROFILES: { id: Exclude<AIProfileId, "personalizado">; label: string; model: string; description: string }[] = [
+  { id: "rapido", label: "Rápido", model: "qwen3:1.7b", description: "Respostas curtas em segundos. Análise mais simples." },
+  { id: "equilibrado", label: "Equilibrado", model: "qwen3:4b", description: "Padrão. Responde direto, sem raciocínio longo." },
+  { id: "aprofundado", label: "Aprofundado", model: "qwen3:4b", description: "Raciocina antes de responder. Mais lento, melhor para divergências." },
+];
+
 export interface AISettings {
   enabled: boolean;
   endpoint: string;
+  profile: AIProfileId;
+  think: boolean;
   model: string;
   num_ctx: number;
   temperature: number;
@@ -79,6 +90,10 @@ export interface AIStats {
   unverified_amounts?: string[];
   sources?: AISource[];
   stopped?: boolean;
+  /** Fatos calculados pelo motor (não pela IA) que embasaram a resposta. */
+  facts?: string;
+  profile?: AIProfileId;
+  think?: boolean;
 }
 
 export interface AIMessage {

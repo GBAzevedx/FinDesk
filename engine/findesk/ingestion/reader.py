@@ -56,6 +56,9 @@ class ReadOptions:
     sheet: str | None = None
     header_row: int = 1  # 1 = primeira linha; 0 = arquivo sem cabeçalho
     max_rows: int = MAX_ROWS
+    # Nomes de coluna definidos pelo usuário (na ordem das colunas). Substituem os do arquivo;
+    # colunas além da lista mantêm o nome lido. Nomes vazios ou repetidos são recusados.
+    custom_headers: list[str] | None = None
 
 
 @dataclass
@@ -297,6 +300,26 @@ def _build_columns(header: list[Cell], width: int) -> tuple[list[str], list[str]
     return names, notes
 
 
+def apply_custom_headers(columns: list[str], custom: list[str]) -> list[str]:
+    """Aplica nomes personalizados. Recusa nomes vazios, repetidos ou em número maior que as colunas."""
+    if len(custom) > len(columns):
+        raise ValidationError(
+            f"Foram informados {len(custom)} nomes, mas o arquivo tem {len(columns)} coluna(s).", code="invalid_custom_headers"
+        )
+    names = [c.strip() for c in custom]
+    if any(n == "" for n in names):
+        raise ValidationError("Os nomes de coluna personalizados não podem ficar vazios.", code="invalid_custom_headers")
+    if any(len(n) > 255 for n in names):
+        raise ValidationError("Nomes de coluna devem ter no máximo 255 caracteres.", code="invalid_custom_headers")
+    out = names + columns[len(names) :]
+    seen: set[str] = set()
+    for n in out:
+        if n in seen:
+            raise ValidationError(f"O nome de coluna “{n}” está repetido.", code="invalid_custom_headers")
+        seen.add(n)
+    return out
+
+
 def _tabulate(
     row_iter: Iterator[list[Cell]],
     options: ReadOptions,
@@ -358,6 +381,9 @@ def _tabulate(
     columns, col_notes = _build_columns(header or [], width)
     for note in col_notes:
         _warn(warnings, "duplicate_column", note)
+    if options.custom_headers:
+        columns = apply_custom_headers(columns, options.custom_headers)
+        _warn(warnings, "custom_headers", "Nomes de coluna definidos pelo usuário foram aplicados.")
 
     normalized: list[list[Cell]] = []
     for r in body:

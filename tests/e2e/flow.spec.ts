@@ -74,7 +74,7 @@ test("ambiente pessoal: importar, conciliar A–D, decidir, exportar e históric
   await page.getByRole("menuitem", { name: /Excel \(XLSX\)/ }).click();
   await expect(page.getByText("XLSX gerado e validado")).toBeVisible();
 
-  await page.getByRole("button", { name: "Histórico" }).click();
+  await page.getByRole("button", { name: "Histórico", exact: true }).click();
   const history = page.getByRole("main");
   await expect(history).toContainText("Revisão manual de 1 registro(s)");
   await expect(history).toContainText("Relatório XLSX");
@@ -87,22 +87,24 @@ test("demonstração isolada: banner, carga fictícia e separação dos dados pe
   await page.getByRole("button", { name: /Demonstração Dados fictícios/ }).click();
   await expect(page.getByText("Ambiente de demonstração — dados fictícios")).toBeVisible();
 
+  await page.getByRole("navigation", { name: "Seções das configurações" }).getByRole("button", { name: "Dados e demonstração" }).click();
   await page.getByRole("button", { name: "Carregar demonstração" }).click();
   await expect(page.getByText("Demonstração carregada")).toBeVisible({ timeout: 60_000 });
 
-  await page.getByRole("button", { name: "Conciliação" }).click();
+  await page.getByRole("button", { name: "Conciliação", exact: true }).click();
   await expect(page.getByRole("main")).toContainText("Pagamentos × Repasses (demonstração)");
   await expect(page.getByRole("main")).not.toContainText("exemplo_pagamentos × exemplo_repasses");
 
   // Restaurar pede confirmação em diálogo próprio (sem confirm nativo) e não afeta o pessoal.
   await page.getByRole("button", { name: "Configurações" }).click();
+  await page.getByRole("navigation", { name: "Seções das configurações" }).getByRole("button", { name: "Dados e demonstração" }).click();
   await page.getByRole("button", { name: "Restaurar demonstração" }).click();
   await page.getByRole("dialog", { name: "Restaurar demonstração?" }).getByRole("button", { name: "Restaurar" }).click();
   await expect(page.getByText("Demonstração restaurada")).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("button", { name: "Voltar ao ambiente pessoal" }).click();
   await expect(page.getByText("Ambiente de demonstração — dados fictícios")).toHaveCount(0);
-  await page.getByRole("button", { name: "Conciliação" }).click();
+  await page.getByRole("button", { name: "Conciliação", exact: true }).click();
   await expect(page.getByRole("main")).toContainText("exemplo_pagamentos × exemplo_repasses");
   await expect(page.getByRole("main")).not.toContainText("(demonstração)");
 });

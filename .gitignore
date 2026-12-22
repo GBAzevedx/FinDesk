@@ -90,3 +90,6 @@ scripts/liberar-webview2.ps1
 scripts/liberar-ferramentas-desktop.ps1
 .claude/*
 !.claude/launch.json
+
+# Instaladores gerados localmente (nunca versionar)
+release/

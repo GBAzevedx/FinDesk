@@ -2,7 +2,43 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento semântico.
 
-## [Não lançado] — 0.1.0
+## [Não lançado] — 1.0.0 (em preparação)
+
+### Adicionado
+- Perfis do assistente (Rápido, Equilibrado, Aprofundado e Personalizado). O raciocínio pode ser desligado de forma nativa nos modelos híbridos; no qwen3:4b, que sempre raciocina, o Equilibrado usa raciocínio oculto limitado a 250 tokens. Configurações antigas migram para um perfil.
+- O resultado calculado pelo motor aparece antes da resposta do modelo, num bloco recolhível "Resultado do motor do FinDesk · calculado sem IA".
+- Central de automações (migração 9: `automation_flows`, `automation_runs`, `automation_files`) com quatro gatilhos: manual, agendado, arquivo novo numa pasta autorizada e após outro fluxo.
+  - Proteções: contra laços, contra reprocessar a própria saída e contra arquivos incompletos (estabilidade e arquivos temporários); limite de execuções por hora; profundidade de encadeamento 3.
+  - Só roda com o app aberto, e nenhuma tarefa é criada no Windows.
+- Menu lateral em grupos recolhíveis (Principal, Ferramentas, Financeiro, Análise e Sistema), com favoritos.
+- Configurações divididas em seções.
+- Registro de módulos: `protocol/m_<módulo>.py`, `storage/mNNN_<módulo>.py` e `src-tauri/src/allow/<módulo>.rs`. A ponte de desenvolvimento lê a lista de métodos do motor.
+- Tokens de pasta de saída e de pasta monitorada (esta só no desktop), mais seleção de vários arquivos de origem.
+- Módulos Documentos, Transações, Despesas, Benefícios e Automações visíveis no menu.
+- Simulação empresarial de ponta a ponta (`engine/tests/test_simulation_company.py`, [docs/SIMULATION.md](docs/SIMULATION.md)): 500 funcionários, 10 mil transações, 300 despesas e 50 PDFs, conferidos em centavos exatos.
+- 8º modelo de automação, "Conciliar depois de importar": cada planilha que chega na pasta é importada e conciliada com a configuração de uma conciliação de referência (`recon.rerun`). O usuário escolhe a referência e qual fonte é substituída.
+- Seletor de mês próprio (`MonthInput`), sempre em português.
+- Teste de instalação isolado (`qa/install-test.ps1`): instalar e desinstalar numa pasta temporária, com os dados conferidos por SHA-256 antes e depois ([docs/INSTALLATION.md](docs/INSTALLATION.md)).
+- Documentos: [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md) (parecer da 1.0), guia do usuário com os módulos novos, README com capturas reais, status e tarefas da 1.0.
+- A auditoria visual também acusa conteúdo deslocado em áreas sem rolagem e valores em R$ cortados.
+- Versão instalada aberta sobre os dados pessoais, com backup antes: banco migrado da versão 3 para a 10, integridade ok; exemplo A–D, demonstração, exportações e assistente conferidos no app instalado. Classificação: Release Candidate para uso pessoal ([RELEASE_READINESS.md](docs/RELEASE_READINESS.md)).
+
+### Corrigido
+- Uma resposta parcial ficava duplicada no histórico ao cancelar a geração. A causa era um efeito colateral dentro de um atualizador de estado executado duas vezes no StrictMode.
+- O indicador "modelo carregado" ficava desatualizado: agora atualiza ao gerar e a cada 30 s, e mostra "Carregando o modelo" e "Respondendo · GPU".
+- Configurações › IA e Configurações › Backup deslocavam o app inteiro para cima. A causa era um `scrollIntoView` herdado da página única.
+- O seletor de mês nativo aparecia em inglês ("December 2026").
+- Indicadores cortavam valores em dinheiro em 1024 px ("R$ 1.049.96…"). Agora a fonte diminui com a largura do cartão.
+- Acessibilidade (axe):
+  - `dl` inválido no resumo da conciliação;
+  - estado vazio fora de `row` na tabela virtual;
+  - contraste insuficiente em opções desativadas do Backup.
+- O Equilibrado escrevia o raciocínio do qwen3:4b, em inglês, como resposta em perguntas longas. O pré-preenchimento foi trocado por raciocínio oculto com limite de 250 tokens (medição em docs/AI_BENCHMARKS.md).
+- "Ir para a demonstração" (Visão geral, ambiente de demonstração vazio) abria Configurações na primeira seção, e não em "Dados e demonstração". Achado no app instalado.
+- Uma página desconhecida (por exemplo, de uma versão anterior) deixava a tela em branco. Agora abre a Visão geral (`routeById`).
+- "Restaurar demonstração" passou a apagar também os comprovantes da demonstração, e somente esses.
+
+## [0.1.0]
 
 ### Adicionado — Fase 9: FinDesk AI (assistente local com Ollama)
 

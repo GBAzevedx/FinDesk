@@ -7,6 +7,7 @@ export type StatusCode =
   | "pending"
   | "amount_mismatch"
   | "date_mismatch"
+  | "late_settlement"
   | "duplicate"
   | "missing"
   | "unexpected"

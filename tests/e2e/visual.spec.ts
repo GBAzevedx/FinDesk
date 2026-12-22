@@ -67,6 +67,16 @@ async function overflowProblems(page: Page): Promise<string[]> {
     const out: string[] = [];
     const vw = window.innerWidth;
     if (document.documentElement.scrollWidth > vw + 1) out.push(`rolagem horizontal do documento (${document.documentElement.scrollWidth}px > ${vw}px)`);
+    // Valor em dinheiro cortado com reticências (pode ser lido errado).
+    for (const el of Array.from(document.querySelectorAll("main *"))) {
+      if (el.children.length === 0 && /R\$/.test(el.textContent ?? "") && el.scrollWidth > el.clientWidth + 1) out.push(`valor em R$ cortado: "${(el.textContent ?? "").trim().slice(0, 40)}"`);
+    }
+    // Conteúdo deslocado dentro de uma área sem barra de rolagem (ex.: scrollIntoView no layout raiz).
+    if (window.scrollY > 0) out.push(`documento rolado verticalmente (${window.scrollY}px)`);
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "hidden" || oy === "clip") && el.scrollTop > 0) out.push(`área sem rolagem deslocada ${el.scrollTop}px: ${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")}`);
+    }
     const clippedByScroller = (el: Element): boolean => {
       for (let p = el.parentElement; p; p = p.parentElement) {
         const ox = getComputedStyle(p).overflowX;
@@ -91,7 +101,7 @@ async function overflowProblems(page: Page): Promise<string[]> {
 
 test("carregar demonstração (1.000 pagamentos)", async ({ page }) => {
   await open(page, "light");
-  await go(page, "settings");
+  await go(page, "settings", { section: "dados" });
   await page.getByRole("button", { name: "Carregar demonstração" }).click();
   await expect(page.getByText(/Demonstração (carregada|restaurada)|já está carregada/)).toBeVisible({ timeout: 60_000 });
 });
@@ -139,6 +149,15 @@ for (const theme of THEMES) {
       { id: "relatorios", page: "reports" },
       { id: "historico", page: "history" },
       { id: "configuracoes", page: "settings" },
+      { id: "configuracoes-dados", page: "settings", params: { section: "dados" } },
+      { id: "configuracoes-ia", page: "settings", params: { section: "ai" } },
+      { id: "configuracoes-privacidade", page: "settings", params: { section: "privacidade" } },
+      { id: "automacoes", page: "automations" },
+      { id: "documentos", page: "documents" },
+      { id: "transacoes", page: "transactions" },
+      { id: "despesas", page: "expenses" },
+      { id: "beneficios", page: "benefits" },
+      { id: "configuracoes-backup", page: "settings", params: { section: "backup" } },
     ];
 
     for (const [w, h] of RESOLUTIONS) {

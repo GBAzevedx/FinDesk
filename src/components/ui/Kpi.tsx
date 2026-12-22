@@ -23,7 +23,7 @@ export function Kpi({
 }) {
   const toneCls = { neutral: "text-muted bg-surface-2", success: "text-success bg-success-soft", warning: "text-warning bg-warning-soft", danger: "text-danger bg-danger-soft", primary: "text-primary bg-primary-soft" }[tone];
   return (
-    <Card className="flex min-w-0 flex-col gap-2 p-4">
+    <Card className="@container flex min-w-0 flex-col gap-2 p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-sm font-medium text-muted">{label}</span>
         {icon && <span className={cx("flex size-7 shrink-0 items-center justify-center rounded-md [&_svg]:size-4", toneCls)}>{icon}</span>}
@@ -31,11 +31,12 @@ export function Kpi({
       {loading ? (
         <Skeleton className="h-7 w-32" />
       ) : (
-        <div className="truncate text-[22px] leading-7 font-semibold tracking-tight tabular" title={typeof value === "string" ? value : undefined}>
+        // Valores em dinheiro não podem aparecer cortados: a fonte diminui com a largura do cartão (container query).
+        <div className="truncate text-base leading-7 font-semibold tracking-tight tabular @[10rem]:text-lg @[13rem]:text-[22px]" title={typeof value === "string" ? value : undefined}>
           {value}
         </div>
       )}
-      <div className="flex min-h-4 items-center gap-2 text-xs text-muted">
+      <div className="flex min-h-4 items-start gap-2 text-xs text-muted">
         {delta && delta.value !== null && !loading && (
           <span
             className={cx(
@@ -46,7 +47,7 @@ export function Kpi({
             {delta.value > 0 ? "▲" : delta.value < 0 ? "▼" : "■"} {Math.abs(delta.value).toFixed(0)}%
           </span>
         )}
-        {sub && <span className="truncate">{sub}</span>}
+        {sub && <span className="line-clamp-2 min-w-0">{sub}</span>}
       </div>
     </Card>
   );

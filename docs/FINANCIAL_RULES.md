@@ -61,7 +61,12 @@ As chaves são normalizadas: espaços colapsados e, por padrão, comparação se
 2. Mesma entrada e mesma configuração produzem a mesma saída (determinismo).
 3. Sugestões nunca viram "conciliado" automaticamente.
 4. Não há tolerância monetária implícita. Qualquer tolerância aparece no resumo da execução.
-5. Em todo grupo, `diferença = recebido − esperado`. Todo grupo conciliado é 1:1 e fica dentro da tolerância configurada.
+5. Em todo grupo, `diferença = recebido − esperado`. Todo grupo conciliado fica dentro da tolerância configurada.
+   - Por padrão, um grupo conciliado é 1:1.
+   - Ele pode ter mais de um lançamento em dois casos:
+     - **parciais 1:N e agrupados N:1** (desligados por padrão): só quando existe uma única solução dentro dos limites; se houver mais de uma, conflito ou limite atingido, o grupo vai para revisão;
+     - **estorno compensado com a mesma chave:** o valor fica em `reversal_cents`.
+   - O detalhamento está em [FINANCIAL_VALIDATION.md](FINANCIAL_VALIDATION.md).
 
 ## Decisões manuais
 

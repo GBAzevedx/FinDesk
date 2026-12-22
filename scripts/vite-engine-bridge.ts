@@ -9,54 +9,36 @@
  */
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Plugin, ViteDevServer } from "vite";
 
-const ALLOWED_METHODS = new Set([
-  "engine.info",
-  "workspace.set",
-  "dataset.inspect",
-  "dataset.import",
-  "dataset.list",
-  "dataset.rows",
-  "dataset.suggest",
-  "recon.run",
-  "recon.list",
-  "recon.get",
-  "recon.groups",
-  "recon.group",
-  "recon.decide",
-  "export.run",
-  "export.list",
-  "dashboard.summary",
-  "history.list",
-  "demo.load",
-  "demo.reset",
-  "ai.status",
-  "ai.settings.update",
-  "ai.settings.reset",
-  "ai.model.load",
-  "ai.model.unload",
-  "ai.benchmark",
-  "ai.chat",
-  "ai.plan",
-  "ai.action.run",
-  "ai.dataset.insights",
-  "ai.conversation.list",
-  "ai.conversation.get",
-  "ai.conversation.rename",
-  "ai.conversation.delete",
-  "ai.history.clear",
-  "ai.document.add",
-  "ai.document.list",
-  "ai.document.remove",
-]);
+/**
+ * Allowlist lida dos próprios arquivos do protocolo (methods.py e m_<modulo>.py), do mesmo jeito
+ * que o teste do Rust confere `src-tauri/src/allow`. Assim as três listas nunca divergem.
+ */
+function loadAllowedMethods(root: string): Set<string> {
+  const dir = join(root, "engine", "findesk", "protocol");
+  const files = ["methods.py", ...readdirSync(dir).filter((f) => /^m_[a-z_]+\.py$/.test(f))];
+  const out = new Set<string>();
+  for (const f of files) {
+    const src = readFileSync(join(dir, f), "utf-8");
+    const start = src.indexOf("METHODS: dict[str, Method] = {");
+    if (start < 0) continue;
+    const block = src.slice(start, src.indexOf("\n}", start));
+    for (const m of block.matchAll(/^ {4}"([a-z0-9_.]+)"/gm)) out.add(m[1]);
+  }
+  return out;
+}
 const DOC_EXT = new Set([".pdf", ".txt", ".csv", ".tsv", ".xlsx"]);
 const INPUT_EXT = new Set([".csv", ".tsv", ".txt", ".xlsx"]);
-const OUTPUT_EXT = new Set([".xlsx", ".pdf", ".csv"]);
+const OUTPUT_EXT = new Set([".xlsx", ".pdf", ".csv", ".zip"]);
+const SOURCE_EXT = new Set([".csv", ".tsv", ".txt", ".xlsx", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"]);
+const RESERVED_PATH_KEYS = ["path", "paths", "out_path", "out_dir_path", "folder_path"];
+const MAX_FILES_PER_CALL = 200;
+type TokenKind = "input" | "output" | "document" | "source" | "outdir";
 const MAX_UPLOAD = 200 * 1024 * 1024;
 
 export function engineBridge(options: { root: string }): Plugin {
@@ -67,7 +49,8 @@ export function engineBridge(options: { root: string }): Plugin {
   const dataDir = join(base, "data");
   const uploads = join(base, "uploads");
   const exportsDir = join(base, "exports");
-  const tokens = new Map<string, { path: string; kind: "input" | "output" | "document" }>();
+  const tokens = new Map<string, { path: string; kind: TokenKind }>();
+  const ALLOWED_METHODS = loadAllowedMethods(root);
   let child: ChildProcessWithoutNullStreams | null = null;
   let ready = false;
   let server: ViteDevServer | null = null;
@@ -110,13 +93,33 @@ export function engineBridge(options: { root: string }): Plugin {
 
   function rewrite(method: string, params: Record<string, unknown>): Record<string, unknown> {
     const out = { ...params };
+    if (RESERVED_PATH_KEYS.some((k) => k in out)) throw new Error("invalid_params");
+    const get = (tok: unknown, kinds: TokenKind[]) => {
+      const t = typeof tok === "string" ? tokens.get(tok) : undefined;
+      if (!t || !kinds.includes(t.kind)) throw new Error("invalid_token");
+      return t.path;
+    };
     if ("file" in out) {
-      const t = tokens.get(String(out.file));
-      const expected = method === "export.run" ? "output" : method === "ai.document.add" ? "document" : "input";
-      if (!t || t.kind !== expected) throw new Error("invalid_token");
-      out.path = t.path;
+      const kinds: TokenKind[] = method === "export.run" ? ["output"] : method === "ai.document.add" ? ["document"] : ["input", "source"];
+      out.path = get(out.file, kinds);
       delete out.file;
     }
+    if ("files" in out) {
+      const list = out.files;
+      if (!Array.isArray(list) || list.length === 0 || list.length > MAX_FILES_PER_CALL) throw new Error("invalid_token");
+      out.paths = list.map((t) => get(t, ["input", "source"]));
+      delete out.files;
+    }
+    if ("out_file" in out) {
+      out.out_path = get(out.out_file, ["output"]);
+      delete out.out_file;
+    }
+    if ("out_dir" in out) {
+      out.out_dir_path = get(out.out_dir, ["outdir"]);
+      delete out.out_dir;
+    }
+    // Pastas autorizadas para leitura só existem no app desktop (diálogo nativo).
+    if ("folder" in out) throw new Error("invalid_token");
     return out;
   }
 
@@ -145,8 +148,17 @@ export function engineBridge(options: { root: string }): Plugin {
         let params: Record<string, unknown>;
         try {
           params = rewrite(data.method, data.params ?? {});
-        } catch {
-          broadcast({ v: 1, type: "result", id: data.id, ok: false, error: { code: "invalid_token", message: "Arquivo não autorizado. Selecione-o novamente." } });
+        } catch (e) {
+          const bad = e instanceof Error && e.message === "invalid_params";
+          broadcast({
+            v: 1,
+            type: "result",
+            id: data.id,
+            ok: false,
+            error: bad
+              ? { code: "invalid_params", message: "Caminhos de arquivo não são aceitos da interface." }
+              : { code: "invalid_token", message: "Arquivo não autorizado. Selecione-o novamente." },
+          });
           return;
         }
         const envelope: Record<string, unknown> = { v: 1, id: data.id, method: data.method, params };
@@ -159,8 +171,10 @@ export function engineBridge(options: { root: string }): Plugin {
       s.middlewares.use("/__findesk/upload", (req, res) => {
         if (req.method !== "POST") return void res.writeHead(405).end();
         const name = basename(decodeURIComponent(String(req.headers["x-file-name"] ?? "arquivo")));
-        const purpose = req.headers["x-purpose"] === "document" ? "document" : "input";
-        if (!(purpose === "document" ? DOC_EXT : INPUT_EXT).has(extname(name).toLowerCase())) return void res.writeHead(415).end();
+        const h = req.headers["x-purpose"];
+        const purpose: TokenKind = h === "document" ? "document" : h === "source" ? "source" : "input";
+        const allowed = purpose === "document" ? DOC_EXT : purpose === "source" ? SOURCE_EXT : INPUT_EXT;
+        if (!allowed.has(extname(name).toLowerCase())) return void res.writeHead(415).end();
         const chunks: Buffer[] = [];
         let size = 0;
         req.on("data", (c: Buffer) => {
@@ -189,6 +203,28 @@ export function engineBridge(options: { root: string }): Plugin {
         tokens.set(token, { path: join(dir, name), kind: "output" });
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ token, name }));
+      });
+      // Pasta de saída (equivalente ao diálogo "escolher pasta" do Tauri): uma pasta nova em exports/.
+      s.middlewares.use("/__findesk/outdir", (_req, res) => {
+        const dir = join(exportsDir, randomUUID());
+        mkdirSync(dir);
+        const token = randomUUID();
+        tokens.set(token, { path: dir, kind: "outdir" });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ token, name: "Downloads" }));
+      });
+      // Arquivo gravado pelo motor dentro de uma pasta de saída: somente filhos diretos da pasta.
+      s.middlewares.use("/__findesk/download-dir", (req, res) => {
+        const [token, rawName] = (req.url ?? "").replace(/^\//, "").split("/");
+        const t = token ? tokens.get(token) : undefined;
+        const name = basename(decodeURIComponent(rawName ?? ""));
+        const file = t ? join(t.path, name) : "";
+        if (!t || t.kind !== "outdir" || !name || dirname(resolve(file)) !== resolve(t.path) || !existsSync(file) || !statSync(file).isFile()) {
+          return void res.writeHead(404).end();
+        }
+        res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(name)}`);
+        res.setHeader("content-length", String(statSync(file).size));
+        createReadStream(file).pipe(res);
       });
       s.middlewares.use("/__findesk/download", (req, res) => {
         const token = (req.url ?? "").replace(/^\//, "");

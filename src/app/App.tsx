@@ -7,12 +7,13 @@ import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { Skeleton } from "@/components/ui/States";
 import { Toaster } from "@/components/ui/Toaster";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import { useAutomationTicker } from "@/features/automations/useAutomationTicker";
 import { ImportDialog } from "@/features/spreadsheets/ImportDialog";
 import { call, getTransport, markWorkspaceSwitch, markWorkspaceSynced, useEngineStore } from "@/services/engine/client";
 import type { EngineInfo } from "@/services/engine/types";
 import { switchWorkspace } from "@/services/workspace";
 import { resolvedTheme, useUi } from "@/stores/ui";
-import { ROUTE_BY_ID } from "./routes";
+import { routeById } from "./routes";
 
 function useThemeClass() {
   const theme = useUi((s) => s.theme);
@@ -78,8 +79,9 @@ function PageFallback() {
 export function App() {
   useThemeClass();
   useGlobalShortcuts();
+  useAutomationTicker();
   const page = useUi((s) => s.route.page);
-  const Page = ROUTE_BY_ID[page].component;
+  const Page = routeById(page).component;
 
   useEffect(() => {
     getTransport();

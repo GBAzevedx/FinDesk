@@ -7,12 +7,27 @@ apaga **somente** ``demo.sqlite3`` (verificado por nome e por pasta).
 from __future__ import annotations
 
 import json
+import sys
 import threading
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from findesk.core.errors import ValidationError
+from findesk.backup.journal import recover_interrupted_restore
+from findesk.core.errors import ConflictError, ValidationError
 from findesk.storage.db import DB_FILES, Database, Workspace, utcnow
+
+# Ganchos chamados quando o banco de um ambiente é aberto pela primeira vez neste processo
+# ("ao abrir o app/ambiente"). Usado pelo backup automático (findesk/backup/scheduler.py),
+# que só agenda trabalho em segundo plano: um gancho nunca deve bloquear nem lançar.
+OpenHook = Callable[["WorkspaceManager", Workspace], None]
+_OPEN_HOOKS: list[OpenHook] = []
+
+
+def register_open_hook(hook: OpenHook) -> None:
+    if hook not in _OPEN_HOOKS:
+        _OPEN_HOOKS.append(hook)
 
 
 class WorkspaceManager:
@@ -22,13 +37,69 @@ class WorkspaceManager:
         self._lock = threading.RLock()
         self._dbs: dict[Workspace, Database] = {}
         self.active: Workspace = "personal"
+        # Ambiente em restauração -> thread dona. Outras threads recebem ConflictError em db().
+        self._maintenance: dict[Workspace, int] = {}
+        self._closers: list[Callable[[], None]] = []
+        # Uma restauração interrompida (queda no meio) é desfeita ANTES de abrir qualquer banco.
+        self.recovered_restore = recover_interrupted_restore(self.data_dir)
 
     def db(self, workspace: Workspace | None = None) -> Database:
         ws = workspace or self.active
+        opened = False
         with self._lock:
+            owner = self._maintenance.get(ws)
+            if owner is not None and owner != threading.get_ident():
+                raise ConflictError(
+                    "Este ambiente está sendo restaurado de um backup. Aguarde a conclusão e tente novamente.",
+                    code="restore_in_progress",
+                )
             if ws not in self._dbs:
                 self._dbs[ws] = Database(self.data_dir / DB_FILES[ws])
-            return self._dbs[ws]
+                opened = True
+            db = self._dbs[ws]
+        if opened:
+            for hook in list(_OPEN_HOOKS):
+                try:
+                    hook(self, ws)
+                except Exception as exc:  # um gancho nunca derruba a abertura do banco
+                    sys.stderr.write(f"[warn] open hook: {type(exc).__name__}\n")
+        return db
+
+    def is_open(self, workspace: Workspace) -> bool:
+        with self._lock:
+            return workspace in self._dbs
+
+    def in_maintenance(self, workspace: Workspace) -> bool:
+        with self._lock:
+            return workspace in self._maintenance
+
+    @contextmanager
+    def exclusive(self, workspaces: Iterable[Workspace]) -> Iterator[None]:
+        """Reserva ambientes para a restauração: só a thread atual consegue abrir seus bancos."""
+        wanted = list(dict.fromkeys(workspaces))
+        me = threading.get_ident()
+        with self._lock:
+            if any(w in self._maintenance for w in wanted):
+                raise ConflictError("Já existe uma restauração em andamento.", code="restore_in_progress")
+            for w in wanted:
+                self._maintenance[w] = me
+        try:
+            yield
+        finally:
+            with self._lock:
+                for w in wanted:
+                    self._maintenance.pop(w, None)
+
+    def close_workspace(self, workspace: Workspace) -> None:
+        """Fecha a conexão de um ambiente (a próxima chamada de db() reabre)."""
+        with self._lock:
+            db = self._dbs.pop(workspace, None)
+        if db is not None:
+            db.close()
+
+    def add_closer(self, fn: Callable[[], None]) -> None:
+        with self._lock:
+            self._closers.append(fn)
 
     def set_active(self, workspace: str) -> Workspace:
         if workspace not in DB_FILES:
@@ -40,6 +111,9 @@ class WorkspaceManager:
     def reset_demo(self) -> None:
         """Remove somente o banco de demonstração. Nunca toca no ambiente pessoal."""
         with self._lock:
+            owner = self._maintenance.get("demo")
+            if owner is not None and owner != threading.get_ident():
+                raise ConflictError("A demonstração está sendo restaurada de um backup. Aguarde.", code="restore_in_progress")
             db = self._dbs.pop("demo", None)
             if db is not None:
                 db.close()
@@ -55,12 +129,38 @@ class WorkspaceManager:
                     raise ValidationError("Verificação de segurança falhou ao restaurar a demonstração.", code="unsafe_reset")
                 if p.exists():
                     p.unlink()
+            self._clear_demo_receipts()
+
+    def _clear_demo_receipts(self) -> None:
+        """Apaga as cópias de comprovantes da demonstração (``receipts/demo``).
+
+        Só arquivos comuns diretamente dentro da pasta, com nome fixo de ambiente e recusa de links.
+        ``receipts/personal`` nunca é tocada.
+        """
+        from findesk.security.paths import _is_link_or_reparse
+
+        root = self.data_dir / "receipts"
+        demo = root / "demo"
+        if not demo.exists():
+            return
+        if _is_link_or_reparse(root) or _is_link_or_reparse(demo) or not demo.is_dir() or demo.parent != root:
+            raise ValidationError("Verificação de segurança falhou ao restaurar a demonstração.", code="unsafe_reset")
+        for f in demo.iterdir():
+            if f.parent == demo and f.is_file() and not _is_link_or_reparse(f):
+                f.unlink()
 
     def view(self) -> WorkspaceView:
         """Fixa o ambiente ativo no momento do despacho de uma requisição."""
         return WorkspaceView(self, self.active)
 
     def close(self) -> None:
+        with self._lock:
+            closers, self._closers = self._closers, []
+        for fn in closers:  # serviços em segundo plano (backup automático) param antes dos bancos
+            try:
+                fn()
+            except Exception as exc:
+                sys.stderr.write(f"[warn] closer: {type(exc).__name__}\n")
         with self._lock:
             for db in self._dbs.values():
                 db.close()
@@ -114,3 +214,8 @@ class WorkspaceView:
     @property
     def data_dir(self) -> Path:
         return self._manager.data_dir
+
+    @property
+    def manager(self) -> WorkspaceManager:
+        """Gerenciador dos ambientes (usado pelo backup, que trabalha com os dois bancos)."""
+        return self._manager

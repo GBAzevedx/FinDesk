@@ -6,6 +6,12 @@
 
 > **Aviso.** O FinDesk é um projeto pessoal e independente. **Não** é produto oficial nem é associado a qualquer instituição financeira. Ele **não movimenta dinheiro**, não acessa bancos, não realiza pagamentos e não envia dados para a internet.
 
+![Visão geral, tema claro, com dados fictícios da demonstração](docs/images/visao-geral-claro.jpg)
+
+![Resultado de uma conciliação, tema escuro, com o painel do registro aberto](docs/images/conciliacao-escuro.jpg)
+
+Capturas da auditoria visual (`npm run test:e2e`), com os dados fictícios do ambiente de demonstração.
+
 ## O que já funciona
 
 | Área | Situação |
@@ -18,11 +24,16 @@
 | Visão geral (indicadores reais do período), relatórios, histórico | Implementado e testado (E2E) |
 | Ambiente de demonstração isolado com dados 100% fictícios | Implementado e testado (E2E) |
 | Tema claro/escuro, 1024×768 até 2560×1440, WCAG AA (axe: 0 violações) | Validado visualmente |
-| Shell desktop Tauri 2 (Rust) | Implementado · Testado (`cargo test` 8/8, clippy limpo) · testado manualmente no app desktop |
-| Instalador NSIS (`FinDesk_0.1.0_x64-setup.exe`, 22,7 MiB) | Gerado; instalação ainda não testada |
-| **Assistente IA local (Ollama, opcional)**: chat com streaming e histórico; explicação de planilhas, conciliações e registros com números calculados pelo motor; documentos PDF/TXT/CSV/XLSX com citação de página/linha; planos de ação validados que nunca executam sozinhos | Implementado · Testado (testes com Ollama falso + 5 testes reais com o qwen3:4b) · Validado visualmente. Resposta em 1–2 min neste PC ([benchmarks](docs/AI_BENCHMARKS.md)) |
+| Planilhas: 20 ferramentas (unificar, separar, duplicados, padronizar, filtrar, agrupar, PROCV/PROCX, SOMASE, comparar, converter) | Implementado e testado; "Agrupar e totalizar" validado na tela |
+| Transações, Despesas e Benefícios | Implementado, testado e validado na tela com dados simulados ([simulação](docs/SIMULATION.md)) |
+| Documentos (unir, separar, comprimir e girar PDFs; imagens para PDF; texto e tabelas) | Implementado e testado; OCR bloqueado (sem Tesseract) |
+| Automações (manual, agendada, pasta, após outro fluxo; 8 modelos) | Implementado, testado e validado na tela; só rodam com o app aberto |
+| Backup e restauração | Implementado e testado |
+| Shell desktop Tauri 2 (Rust) | Implementado · Testado (`cargo test` 10/10) · testado manualmente no app desktop (versão 0.1) |
+| Instalador NSIS (`FinDesk_0.1.0_x64-setup.exe`, 23,4 MiB) | Instalação e desinstalação testadas de forma isolada, com os dados intactos; o app instalado foi aberto sobre os dados pessoais, com backup, e o exemplo A–D conferido ([instalação](docs/INSTALLATION.md), [prontidão](docs/RELEASE_READINESS.md)) |
+| **Assistente IA local (Ollama, opcional)**: chat com streaming e histórico; explicação de planilhas, conciliações e registros com números calculados pelo motor; documentos PDF/TXT/CSV/XLSX com citação de página/linha; planos de ação validados que nunca executam sozinhos | Implementado · Testado (testes com Ollama falso + 5 testes reais com o qwen3:4b) · Validado visualmente. Perfis Rápido, Equilibrado e Aprofundado ([benchmarks](docs/AI_BENCHMARKS.md)) |
 
-Fases futuras (planilhas avançadas, despesas/benefícios, automações) estão em [docs/ROADMAP.md](docs/ROADMAP.md).
+Situação completa: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) e [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md).
 
 ### Assistente IA (opcional)
 
@@ -78,8 +89,8 @@ Resultados reais e como reproduzi-los: [docs/TESTING.md](docs/TESTING.md).
 
 ## Limitações
 
-- O app desktop foi testado manualmente (abrir/salvar com diálogos nativos, conciliação A–D, exportação, reinício do motor, fechar a janela encerrando o motor). Ainda **não** foram testados: arrastar-e-soltar, fechar **durante** uma conciliação longa e a instalação pelo instalador NSIS.
-- O assistente IA é lento neste PC (GTX 1650 4 GB): de 1 a 2 minutos por resposta, porque o qwen3:4b raciocina antes de responder. O workflow de CI (`.github/workflows/ci.yml`) ainda não foi executado.
+- O app desktop foi testado manualmente (abrir/salvar com diálogos nativos, conciliação A–D, exportação, reinício do motor, fechar a janela encerrando o motor). Ainda **não** foram testados: arrastar-e-soltar, fechar **durante** uma conciliação longa e abrir a versão instalada pelo instalador NSIS.
+- O assistente IA é lento neste PC (GTX 1650 4 GB): no perfil Equilibrado, de 25 a 60 s por resposta; no Rápido (qwen3:1.7b), alguns segundos. O workflow de CI (`.github/workflows/ci.yml`) ainda não foi executado.
 - O instalador não é assinado digitalmente (não há certificado). O Windows SmartScreen pode exibir aviso; não desative proteções do sistema.
 - O banco SQLite **não é criptografado**. Proteja sua conta do Windows (senha/BitLocker).
 

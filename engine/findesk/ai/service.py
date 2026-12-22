@@ -38,6 +38,11 @@ SAFETY_TOKENS = 96
 MAX_MESSAGE_CHARS = 12_000
 _MONEY_RE = re.compile(r"R\$\s?-?\s?\d{1,3}(?:\.\d{3})*(?:,\d{2})?|R\$\s?-?\s?\d+(?:,\d{2})?")
 _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
+# Raciocínio curto usado quando o perfil pede "sem raciocínio" num modelo que sempre raciocina
+# (qwen3:4b atual). Medido neste equipamento (docs/AI_BENCHMARKS.md): encerrar o raciocínio por pré-preenchimento fazia
+# o modelo escrever o raciocínio em inglês como resposta em 2 de 3 perguntas longas; com raciocínio
+# nativo limitado a 250 tokens e fechamento, as respostas saíram em português nas 3 (25 a 58 s).
+SHORT_THINKING_BUDGET = 250
 
 
 def estimate_tokens(text: str) -> int:
@@ -131,7 +136,12 @@ class AIService:
     def _capabilities(self, client: OllamaClient, model: str) -> list[str]:
         if model not in self._caps:
             info = client.show(model)
-            self._caps[model] = [str(c) for c in info.get("capabilities", []) if isinstance(c, str)]
+            caps = [str(c) for c in info.get("capabilities", []) if isinstance(c, str)]
+            # Modelos híbridos (ex.: qwen3:1.7b) desligam o raciocínio pelo próprio template
+            # (`not $.Think`); os que sempre raciocinam (qwen3:4b Thinking 2507) não têm esse ramo.
+            if "not $.Think" in str(info.get("template") or ""):
+                caps.append("native_no_think")
+            self._caps[model] = caps
         return self._caps[model]
 
     def _ensure_model(self, client: OllamaClient, s: AISettings) -> None:
@@ -280,9 +290,17 @@ class AIService:
             "options": {"temperature": s.temperature, "num_ctx": s.num_ctx, "num_predict": num_predict or s.max_tokens},
         }
         if "thinking" in caps:
-            # Medido neste equipamento: com think=false o qwen3:4b atual escreve o raciocínio
-            # misturado à resposta. Por isso o raciocínio é sempre separado e só exibido se pedido.
-            body["think"] = True
+            if s.think:
+                # Medido neste equipamento: com think=false o qwen3:4b atual escreve o raciocínio
+                # misturado à resposta. Por isso o raciocínio é separado e só exibido se pedido.
+                body["think"] = True
+            elif "native_no_think" in caps:
+                body["think"] = False
+            else:
+                # Modelo que sempre raciocina: raciocínio nativo oculto, com orçamento curto. Ao
+                # atingi-lo, o raciocínio é encerrado e o modelo passa à resposta (ver abaixo).
+                body["think"] = True
+                budget = min(budget, SHORT_THINKING_BUDGET) if budget else SHORT_THINKING_BUDGET
         if fmt is not None:
             body["format"] = fmt
         started = time.perf_counter()
@@ -381,6 +399,8 @@ class AIService:
             "thinking_budget_hit": budget_hit,
             "done_reason": final.get("done_reason"),
             "num_ctx": s.num_ctx,
+            "think": s.think,
+            "short_thinking": think_on and not s.think,
         }
         try:
             for m in client.ps():
@@ -527,6 +547,9 @@ class AIService:
             remaining_chars = int((budget_tokens - fixed) * CHARS_PER_TOKEN)
             progress.stream({"kind": "status", "text": "Preparando os dados"})
             facts, untrusted_text, sources = self._build_context(db, c, message, int(remaining_chars * 0.7))
+            if facts:
+                # Resultado determinístico do motor: aparece na hora, antes da interpretação da IA.
+                progress.stream({"kind": "facts", "text": facts})
             ctx_block = ""
             if facts:
                 ctx_block += f"FATOS_CALCULADOS pelo motor do FinDesk (use apenas estes números):\n{facts}\n\n"
@@ -594,6 +617,9 @@ class AIService:
             )
         stats["notices"] = notices
         stats["sources"] = sources
+        stats["profile"] = s.profile
+        if facts:
+            stats["facts"] = facts[:8000]
         msg_id = (
             store.add_message(db, conv["id"], "assistant", answer, status=status, model=s.model, stats=stats)
             if save and conv is not None
