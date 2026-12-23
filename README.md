@@ -4,6 +4,8 @@
 
 > English version: [README.en.md](README.en.md)
 
+> **Projeto de portfólio feito com vibecoding.** Todo o código foi escrito por IA ([Claude Code](https://claude.com/claude-code), da Anthropic) sob a minha direção: eu defini o produto, as regras e os critérios de aceite, e validei cada entrega. Detalhes em [Como este projeto foi feito](#como-este-projeto-foi-feito).
+
 > **Aviso.** O FinDesk é um projeto pessoal e independente. **Não** é produto oficial nem é associado a qualquer instituição financeira. Ele **não movimenta dinheiro**, não acessa bancos, não realiza pagamentos e não envia dados para a internet.
 
 ![Visão geral, tema claro, com dados fictícios da demonstração](docs/images/visao-geral-claro.jpg)
@@ -11,6 +13,29 @@
 ![Resultado de uma conciliação, tema escuro, com o painel do registro aberto](docs/images/conciliacao-escuro.jpg)
 
 Capturas da auditoria visual (`npm run test:e2e`), com os dados fictícios do ambiente de demonstração.
+
+## Como este projeto foi feito
+
+O FinDesk foi construído com **vibecoding**: desenvolvimento conduzido em linguagem natural, em que a IA escreve o código e a pessoa dirige o produto. A ferramenta foi o **Claude Code**, agente de programação da Anthropic, trabalhando no meu computador com acesso ao terminal, ao navegador e à tela.
+
+**O meu papel**
+- Ter a ideia e escrever as especificações de cada fase, do primeiro protótipo à preparação da 1.0.
+- Definir as regras que o código não pode quebrar ([CLAUDE.md](CLAUDE.md)): dinheiro nunca em ponto flutuante, nenhuma tolerância monetária implícita, nada ambíguo convertido sozinho, arquivos originais nunca alterados, nada enviado para a internet.
+- Decidir prioridades e escolhas de produto: qual modelo de IA usar, o que fica fora do escopo, quando instalar sobre os dados reais.
+- Autorizar cada ação sensível: instalar ferramentas, baixar modelos, mexer nos dados pessoais, publicar no GitHub.
+- Validar as entregas usando o app e cobrar relatórios honestos (Implementado / Testado / Validado / Parcial / Bloqueado), sem resultado inventado.
+
+**O papel da IA**
+- Escrever o código (Python, TypeScript, Rust), os testes e a documentação.
+- Rodar os testes, abrir o app, conferir as telas e corrigir o que encontrava.
+- Registrar o que ficou de fora e por quê ([KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)).
+
+**O que o projeto demonstra**
+- Transformar uma necessidade real (conciliação financeira) em especificação clara, com critérios verificáveis, como o [exemplo A–D](#exemplo-obrigatório).
+- Dirigir um agente de IA num projeto grande sem perder o controle: cerca de 45 mil linhas de código de aplicação e 8 mil de testes do motor, com 144 operações do motor, 17 telas e 42 documentos técnicos.
+- Exigir qualidade verificável: 400 testes do motor, 100 testes do frontend, testes de ponta a ponta com auditoria visual em 7 resoluções e 2 temas, e acessibilidade WCAG AA.
+- Tratar segurança e privacidade como requisito: o app não acessa a rede, o frontend envia tokens no lugar de caminhos de arquivo, os logs não guardam dados sensíveis e a IA local nunca executa nada sozinha.
+- Integrar IA local (Ollama) com limites claros: os números vêm sempre do motor de cálculo, nunca do modelo.
 
 ## O que já funciona
 
@@ -76,8 +101,8 @@ Abra `http://127.0.0.1:1420`. No modo navegador, o Vite inicia o motor Python lo
 
 | Comando | O que roda |
 |---|---|
-| `npm run test:engine` | pytest do motor (160 testes; os 5 testes com o Ollama real rodam só com `FINDESK_REAL_AI=1`) |
-| `npm test` | Vitest — utilitários e Markdown seguro do assistente (30 testes) |
+| `npm run test:engine` | pytest do motor (400 testes; os testes com o Ollama real rodam só com `FINDESK_REAL_AI=1`) |
+| `npm test` | Vitest — utilitários, telas e Markdown seguro do assistente (100 testes) |
 | `npm run test:e2e` | Playwright — fluxo completo, isolamento da demonstração e auditoria visual |
 | `npm run typecheck` / `npm run lint` | TypeScript estrito / ESLint |
 
@@ -89,7 +114,7 @@ Resultados reais e como reproduzi-los: [docs/TESTING.md](docs/TESTING.md).
 
 ## Limitações
 
-- O app desktop foi testado manualmente (abrir/salvar com diálogos nativos, conciliação A–D, exportação, reinício do motor, fechar a janela encerrando o motor). Ainda **não** foram testados: arrastar-e-soltar, fechar **durante** uma conciliação longa e abrir a versão instalada pelo instalador NSIS.
+- O app desktop foi testado manualmente (abrir/salvar com diálogos nativos, conciliação A–D, exportação, reinício do motor, fechar a janela encerrando o motor). A versão instalada pelo instalador NSIS também foi aberta e conferida. Ainda **não** foram testados: arrastar-e-soltar e fechar **durante** uma conciliação longa.
 - O assistente IA é lento neste PC (GTX 1650 4 GB): no perfil Equilibrado, de 25 a 60 s por resposta; no Rápido (qwen3:1.7b), alguns segundos. O workflow de CI (`.github/workflows/ci.yml`) ainda não foi executado.
 - O instalador não é assinado digitalmente (não há certificado). O Windows SmartScreen pode exibir aviso; não desative proteções do sistema.
 - O banco SQLite **não é criptografado**. Proteja sua conta do Windows (senha/BitLocker).

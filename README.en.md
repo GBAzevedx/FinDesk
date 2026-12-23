@@ -2,6 +2,8 @@
 
 **Local-first, offline personal financial automation for Windows.** Imports spreadsheets (CSV/TSV/TXT/XLSX), reconciles expected payments against received payouts, highlights discrepancies, records manual decisions with a mandatory justification, and exports reports (XLSX, PDF, CSV) — entirely on your computer. The UI is in Brazilian Portuguese and amounts are in BRL.
 
+> **A portfolio project built with vibecoding.** All of the code was written by AI ([Claude Code](https://claude.com/claude-code), by Anthropic) under my direction: I defined the product, the rules and the acceptance criteria, and validated every delivery. See [How this project was built](#how-this-project-was-built).
+
 > **Disclaimer.** FinDesk is an independent personal project. It is **not** an official product of, nor affiliated with, any financial institution. It **does not move money**, access banks, execute payments, or send data to the internet.
 
 ![Overview, light theme, fictitious demo data](docs/images/visao-geral-claro.jpg)
@@ -9,6 +11,29 @@
 ![A reconciliation result, dark theme, with the record panel open](docs/images/conciliacao-escuro.jpg)
 
 Screenshots from the visual audit (`npm run test:e2e`), showing the demo environment's fictitious data.
+
+## How this project was built
+
+FinDesk was built with **vibecoding**: development driven in natural language, where the AI writes the code and the person directs the product. The tool was **Claude Code**, Anthropic's coding agent, working on my computer with access to the terminal, the browser and the screen.
+
+**My role**
+- Coming up with the idea and writing the specification for each phase, from the first prototype to the 1.0 preparation.
+- Setting the rules the code must never break ([CLAUDE.md](CLAUDE.md), in Portuguese): money is never a binary float, no implicit monetary tolerance, nothing ambiguous is converted on its own, original files are never modified, nothing is sent to the internet.
+- Deciding priorities and product choices: which AI model to use, what stays out of scope, when to install over the real data.
+- Authorizing every sensitive action: installing tools, downloading models, touching personal data, publishing to GitHub.
+- Validating deliveries by using the app, and requiring honest status reports (Implemented / Tested / Validated / Partial / Blocked), with no invented results.
+
+**The AI's role**
+- Writing the code (Python, TypeScript, Rust), the tests and the documentation.
+- Running the tests, opening the app, checking the screens and fixing what it found.
+- Recording what was left out and why ([KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md), in Portuguese).
+
+**What the project shows**
+- Turning a real need (financial reconciliation) into a clear specification with checkable criteria, such as the [A–D example](#mandatory-example).
+- Directing an AI agent on a large project without losing control: about 45,000 lines of application code and 8,000 lines of engine tests, with 144 engine operations, 17 screens and 42 technical documents.
+- Requiring verifiable quality: 400 engine tests, 100 frontend tests, end-to-end tests with a visual audit at 7 resolutions and 2 themes, and WCAG AA accessibility.
+- Treating security and privacy as requirements: the app does not use the network, the frontend sends tokens instead of file paths, logs hold no sensitive data, and the local AI never runs anything on its own.
+- Integrating local AI (Ollama) with clear limits: the numbers always come from the calculation engine, never from the model.
 
 ## Status
 
@@ -61,7 +86,7 @@ Then open `http://127.0.0.1:1420`.
 
 ## Tests
 
-`npm run test:engine` (pytest, 160; the 5 real-Ollama tests run only with `FINDESK_REAL_AI=1`) · `npm test` (Vitest, 30) · `npm run test:e2e` (Playwright: full flow, demo isolation, visual audit) · `npm run typecheck` · `npm run lint`.
+`npm run test:engine` (pytest, 400; the real-Ollama tests run only with `FINDESK_REAL_AI=1`) · `npm test` (Vitest, 100) · `npm run test:e2e` (Playwright: full flow, demo isolation, visual audit) · `npm run typecheck` · `npm run lint`.
 
 ## Known limitations
 
